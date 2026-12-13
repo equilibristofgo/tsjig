@@ -1,0 +1,8 @@
+* xref:index.adoc[Overview]
+* xref:src-api.adoc[Module `src/api`]
+* xref:src-mqtt.adoc[Module `src/mqtt`]
+* xref:src-hooks.adoc[Module `src/hooks`]
+* xref:src-pages.adoc[Module `src/pages`]
+* xref:glossary.adoc[Domain & UI Glossary]
+* xref:rules.adoc[Architecture Rules (ADRs)]
+* xref:evidence.adoc[Verification & Evidence]

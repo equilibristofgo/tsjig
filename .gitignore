@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/
+*.jsonl
+*.log
+.tsjig_human_prompt.md
+.env

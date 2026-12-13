@@ -1,0 +1,11 @@
+= Module `src/pages`
+:tsjig-slice: mod:src/pages
+:tsjig-ast-hash: 7a8809124e58
+:tsjig-status: fresh
+:toc:
+
+== Overview
+
+Dashboard page `SagaDashboard` (`SagaDashboardProps`) rendering live `SagaState` status (`PENDING`, `COMPLETED`, `COMPENSATED`).
+
+include::partial$src-pages-facts.adoc[]

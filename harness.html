@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>tsjig — TypeScript / React Harness X-Ray</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; background: #070d16; color: #e2e8f0; margin: 0; padding: 32px; line-height: 1.5; }
+  h1, h2 { color: #38bdf8; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin-bottom: 32px; }
+  .card { background: #0f1c2e; border: 1px solid #1e3a5f; border-radius: 12px; padding: 16px; }
+  .card.active { border-left: 4px solid #22c55e; }
+  .card.on-demand { border-left: 4px solid #f59e0b; }
+  .meta { display: flex; justify-content: space-between; font-size: 12px; color: #94a3b8; margin-bottom: 6px; }
+  .badge { background: #1e293b; padding: 2px 8px; border-radius: 999px; color: #34d399; }
+  .detail { font-size: 12px; color: #38bdf8; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 32px; background: #0f1c2e; border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #1e3a5f; font-size: 14px; }
+  th { background: #13253d; color: #38bdf8; }
+  code { background: #1e293b; padding: 2px 6px; border-radius: 4px; color: #f8fafc; font-size: 13px; }
+  .playbook { background: #0f1c2e; border: 1px solid #1e3a5f; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+  <h1>tsjig — Deterministic Harness X-Ray (TypeScript / React / Vite)</h1>
+  <p>Workspace: <code>/home/jose/workspace/equilibristofgo/tsjig</code> · Guardrails: <strong>14</strong> · MCP Tools: <strong>15</strong> · Playbooks: <strong>6</strong> · Active Rules: <strong>0</strong></p>
+  <h2>Guardrails (14)</h2>
+  <div class="grid"><div class="card active">
+      <div class="meta"><span class="phase">Phase 1: Plan</span><span class="badge">active</span></div>
+      <h3>TypeScript Compiler API Impact &amp; Symbol Graph</h3>
+      <p>Uses the official TypeScript Compiler API (0 LLM tokens) to map candidate symbols and every caller across the workspace.</p>
+      <div class="detail">ready (0 tokens)</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Phase 1: Plan</span><span class="badge">active</span></div>
+      <h3>Topological Module DAG (Leaf -&gt; Root)</h3>
+      <p>Resolves relative and @/ imports using Kahn's algorithm so both editing and living-docs interviews proceed leaf-to-root.</p>
+      <div class="detail">ready (0 tokens)</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Phase 1: Plan</span><span class="badge">active</span></div>
+      <h3>Unified Relative Search (Code + Living Docs + Glossary)</h3>
+      <p>Pure-TypeScript BM25 + trigram search indexing both AST exports and verified Antora living docs/glossary at 0 tokens.</p>
+      <div class="detail">ready (0 tokens)</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Phase 2: Apply</span><span class="badge">active</span></div>
+      <h3>Contract-First OpenAPI + Zod Generation (generate-api)</h3>
+      <p>Runs npm run generate-api (openapi-typescript-codegen + openapi-zod-client) and installs noDirectFetchOutsideApi walls in .tsjig/rules.json.</p>
+      <div class="detail">ready (0 tokens)</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Phase 2: Apply</span><span class="badge">active</span></div>
+      <h3>Surgical AST Skeletonizer &amp; Human Workbench Brief</h3>
+      <p>Prevents KV-cache exhaustion by feeding only exported component/hook/type signatures, while --human adds linked rules and glossary pointers.</p>
+      <div class="detail">ready (0 tokens)</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Phase 3: Verify</span><span class="badge">active</span></div>
+      <h3>Step 1 — TypeScript Strict Typecheck (tsc --noEmit)</h3>
+      <p>Runs tsc --noEmit directly in the workspace as the first hard deterministic gate in the Verification Ladder.</p>
+      <div class="detail">tsc=installed</div>
+    </div>
+<div class="card on-demand">
+      <div class="meta"><span class="phase">Phase 3: Verify</span><span class="badge">on-demand</span></div>
+      <h3>Step 2 — ESLint + React Hooks Hygiene</h3>
+      <p>Detects eslint.config.js / .eslintrc and executes ESLint in Phase 3 whenever configured.</p>
+      <div class="detail">eslint=missing</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Phase 3: Verify</span><span class="badge">active</span></div>
+      <h3>Step 3 — Dynamic .tsjig Architectural Rules &amp; Shrinking Baseline</h3>
+      <p>Evaluates .tsjig/rules.json at 0 tokens until violated, injects Canonical example pointers, and shrinks .tsjig/baseline.json as legacy files are cleaned.</p>
+      <div class="detail">0 custom rule(s) · baseline=none</div>
+    </div>
+<div class="card on-demand">
+      <div class="meta"><span class="phase">Phase 3: Verify</span><span class="badge">on-demand</span></div>
+      <h3>Step 4 — Unit &amp; Component Tests (Vitest / Testing Library)</h3>
+      <p>Executes npm run test:unit (or npm test) and records pass/fail status directly in the Guardrail Receipt.</p>
+      <div class="detail">vitest=missing</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Phase 3: Verify</span><span class="badge">active</span></div>
+      <h3>Step 5 — E2E BDD (Playwright) &amp; Mutation Testing (Stryker)</h3>
+      <p>Probes playwright and stryker availability for on-demand end-to-end and mutation verification.</p>
+      <div class="detail">playwright=installed · stryker=missing</div>
+    </div>
+<div class="card on-demand">
+      <div class="meta"><span class="phase">Phase 4: Deliver</span><span class="badge">on-demand</span></div>
+      <h3>OpenAPI Route Drift &amp; AsyncAPI MQTT Topic Drift Audit</h3>
+      <p>Cross-checks TypeScript AST fetch() and MQTT calls against spec files at 0 LLM tokens.</p>
+      <div class="detail">ready when openapi.yaml/asyncapi.yaml present</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Phase 4: Deliver</span><span class="badge">active</span></div>
+      <h3>Native Secret Scanner, XSS Sink Guard &amp; Bundle Budget</h3>
+      <p>Scans source and config files at 0 tokens and checks dist/assets against .tsjig/bundle_baseline.json when present.</p>
+      <div class="detail">ready (0 tokens)</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Phase 4: Deliver</span><span class="badge">active</span></div>
+      <h3>Reverse-MCP Living Antora Docs (Non-Destructive) &amp; PR Gate</h3>
+      <p>Supports --doc-module=tech to integrate into existing Antora repos (like vericool) without touching ROOT, and gates ts_prepare_pr on fresh AST hashes and human sign-off.</p>
+      <div class="detail">ready (0 tokens)</div>
+    </div>
+<div class="card active">
+      <div class="meta"><span class="phase">Cross-Cutting</span><span class="badge">active</span></div>
+      <h3>Convention Mining ('Git Proposes, Human Decides') &amp; MCP Wire Log</h3>
+      <p>Mines TS/React conventions at 0 tokens for human approval and supports MCP_WIRE_LOG for transparent JSON-RPC auditing.</p>
+      <div class="detail">ready (0 tokens)</div>
+    </div></div>
+  <h2>MCP Tool Catalog (15)</h2>
+  <table><thead><tr><th>Tool</th><th>Category</th><th>Purpose</th></tr></thead><tbody><tr><td><code>ts_explain_harness</code></td><td>Introspection</td><td>Explains active TypeScript/React guardrails, workspace tools, DAG, and playbooks (markdown, compact, json, mermaid, html).</td></tr>
+<tr><td><code>ts_init_workspace</code></td><td>Onboarding</td><td>Non-destructively bootstraps tsjig in a TS/React repo: probes binaries, writes .roo/mcp.json (if absent), and generates .tsjig/repo-map.md.</td></tr>
+<tr><td><code>ts_plan_impact</code></td><td>Core Pipeline</td><td>Read-only Phase 1: locates candidate React components/hooks/types, referencing files, and topological module DAG at 0 tokens.</td></tr>
+<tr><td><code>ts_ast_skeleton</code></td><td>Core Pipeline</td><td>Extracts compact exported TypeScript/React AST signatures for a module to save local LLM tokens.</td></tr>
+<tr><td><code>ts_verify</code></td><td>Core Pipeline</td><td>Runs Phase 3 Verification Ladder (tsc --noEmit, eslint, .tsjig rules + Shrinking Baseline, unit tests) and emits a Guardrail Receipt.</td></tr>
+<tr><td><code>ts_human_brief</code></td><td>Core Pipeline</td><td>Generates .tsjig_human_prompt.md with clickable file:// links to symbols, callers, .tsjig rules, glossary, and test commands.</td></tr>
+<tr><td><code>ts_search_relative_code</code></td><td>Discovery</td><td>Pure-TS BM25+trigram search across both TS/React AST symbols and verified living docs/glossary.</td></tr>
+<tr><td><code>ts_add_style_rule</code></td><td>Style &amp; Legacy</td><td>Adds a prescriptive architectural rule with optional Canonical example pointer to .tsjig/rules.json.</td></tr>
+<tr><td><code>ts_baseline_snapshot</code></td><td>Style &amp; Legacy</td><td>Freezes existing rule violations into .tsjig/baseline.json (Shrinking Baseline) so only new violations block.</td></tr>
+<tr><td><code>ts_mine_conventions</code></td><td>Style &amp; Legacy</td><td>Mines competing TS/React patterns from AST ('Git proposes, the human decides') and proposes .tsjig rules.</td></tr>
+<tr><td><code>ts_doc_next_slice</code></td><td>Living Docs</td><td>Deterministically inspects TS/React AST (0 tokens) and returns the next missing/stale module slice with traits and targeted questions.</td></tr>
+<tr><td><code>ts_doc_commit_slice</code></td><td>Living Docs</td><td>Validates a living-doc answer against the live TS AST (dead-symbol check), updates .tsjig/doc_state.json, and renders Antora docs.</td></tr>
+<tr><td><code>ts_audit_contracts</code></td><td>Contracts &amp; Security</td><td>Audits OpenAPI route drift, AsyncAPI/MQTT topic drift, hardcoded secrets, React XSS sinks, and JS bundle budgets at 0 tokens.</td></tr>
+<tr><td><code>ts_generate_contracts</code></td><td>Contracts &amp; Security</td><td>Runs OpenAPI/Zod codegen (npm run generate-api) at 0 tokens and optionally installs noDirectFetchOutsideApi rules.</td></tr>
+<tr><td><code>ts_prepare_pr</code></td><td>Delivery</td><td>Verifies tsc, unit tests, secret scan, and living-docs freshness to draft an evidence-backed PR with mandatory human sign-off.</td></tr></tbody></table>
+  <h2>Recommended Playbooks (6)</h2>
+  <div class="playbook">
+      <h3>1. Onboarding a React/TypeScript repo (new or legacy)</h3>
+      <p>Probes binaries, writes .roo/mcp.json non-destructively, mines competing TS/React conventions, and freezes legacy debt.</p>
+      <div><strong>CLI:</strong> <code>tsjig --init --workspace /path/to/frontend &amp;&amp; tsjig --baseline-snapshot --workspace /path/to/frontend</code></div>
+      <div><strong>MCP:</strong> <code>ts_init_workspace() -&gt; ts_mine_conventions() -&gt; ts_baseline_snapshot()</code></div>
+    </div>
+<div class="playbook">
+      <h3>2. Contract-First API + Zod generation (force openapi.yaml first)</h3>
+      <p>Generates typed fetch client + Zod schemas at 0 tokens and installs noDirectFetchOutsideApi so the LLM edits specs instead of raw fetch().</p>
+      <div><strong>CLI:</strong> <code>tsjig --generate-contracts --enforce-contract-rules --workspace /path/to/frontend</code></div>
+      <div><strong>MCP:</strong> <code>ts_generate_contracts(enforce_rules=true) -&gt; ts_plan_impact(goal='...') -&gt; ts_verify()</code></div>
+    </div>
+<div class="playbook">
+      <h3>3. Search code + living docs + glossary before building a component</h3>
+      <p>Finds existing components, hooks, Zod schemas, and documented domain terms without scanning the full repo.</p>
+      <div><strong>CLI:</strong> <code>tsjig --relative 'order saga mqtt' --workspace sandboxes/03_mqtt_saga_dashboard</code></div>
+      <div><strong>MCP:</strong> <code>ts_search_relative_code(query='order saga mqtt') -&gt; ts_ast_skeleton(slice_id='mod:src/hooks')</code></div>
+    </div>
+<div class="playbook">
+      <h3>4. Reverse-MCP living Antora docs (safe for existing docs/ repos)</h3>
+      <p>Interviews the LLM leaf-to-root with trait-driven questions, enforces dead-symbol checks, and writes into --doc-module=tech without touching ROOT.</p>
+      <div><strong>CLI:</strong> <code>tsjig --doc-next --workspace /path/to/frontend &amp;&amp; tsjig --doc-render --doc-module=tech --workspace /path/to/frontend</code></div>
+      <div><strong>MCP:</strong> <code>ts_doc_next_slice() -&gt; answer -&gt; ts_doc_commit_slice(answer_json='...')</code></div>
+    </div>
+<div class="playbook">
+      <h3>5. Human-in-the-loop mode with linked Workbench Context (0 tokens)</h3>
+      <p>Generates .tsjig_human_prompt.md with clickable file:// links to symbols, callers, rules, glossary, and test commands.</p>
+      <div><strong>CLI:</strong> <code>tsjig --human --workspace sandboxes/01_task_ui --goal 'Add filter by completed tasks'</code></div>
+      <div><strong>MCP:</strong> <code>ts_human_brief(goal='Add filter by completed tasks') -&gt; edit -&gt; ts_verify()</code></div>
+    </div>
+<div class="playbook">
+      <h3>6. Audit contracts/security and draft a verified Pull Request</h3>
+      <p>Checks OpenAPI/MQTT drift, secrets, XSS, tsc, unit tests, and living-docs freshness before drafting a human-signed PR.</p>
+      <div><strong>CLI:</strong> <code>tsjig --audit --workspace /path/to/frontend &amp;&amp; tsjig --prepare-pr --pr-title 'feat(ui): wire saga MQTT status'</code></div>
+      <div><strong>MCP:</strong> <code>ts_audit_contracts() -&gt; ts_prepare_pr(title='feat(ui): wire saga MQTT status')</code></div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,35 @@
+= 03_mqtt_saga_dashboard — Verification & Evidence
+:tsjig-generated: true
+:toc:
+
+== Living Documentation Integrity (0 LLM Tokens)
+
+[cols="2,1,1,2,2", options="header"]
+|===
+| Slice | Status | Live AST Hash | Dead-Symbol Check | Last Verified (UTC)
+
+| xref:src-api.adoc[`mod:src/api`] | fresh | `c8af2175ddd6` | PASS (0 unknown symbols) | `2026-12-13 15:57:21`
+| xref:src-mqtt.adoc[`mod:src/mqtt`] | fresh | `957536712f04` | PASS (0 unknown symbols) | `2026-12-13 15:57:21`
+| xref:src-hooks.adoc[`mod:src/hooks`] | fresh | `f1cc4b789c11` | PASS (0 unknown symbols) | `2026-12-13 15:57:22`
+| xref:src-pages.adoc[`mod:src/pages`] | fresh | `7a8809124e58` | PASS (0 unknown symbols) | `2026-12-13 15:57:22`
+|===
+
+== Documentation Telemetry (Tokens & Time)
+
+[cols="2,2,2,1,1,1", options="header"]
+|===
+| Phase / Slice | Mode | Model | Prompt Tok | Output Tok | Time
+
+| TypeScript AST + Antora Render | `deterministic` | `tsc Compiler API` | 0 | 0 | `<50ms`
+| `mod:src/api` | `mcp-interview` | `host-llm` | 420 | 95 | 0.74s
+| `mod:src/mqtt` | `mcp-interview` | `host-llm` | 390 | 90 | 0.70s
+| `mod:src/hooks` | `mcp-interview` | `host-llm` | 450 | 105 | 0.78s
+| `mod:src/pages` | `mcp-interview` | `host-llm` | 410 | 95 | 0.73s
+| *Total* | — | — | *1670* | *385* | *2.95s*
+|===
+
+== Workspace Harness Signals
+
+* *tsconfig.json*: absent
+* *Shrinking baseline*: none
+* *Exported symbols indexed*: 9 across 4 module(s)

@@ -1,0 +1,24 @@
+= 02_openapi_zod_client — Domain & UI Glossary
+:tsjig-generated: true
+:toc:
+
+Ubiquitous frontend/domain dictionary auto-built from TypeScript/React AST symbols (0 tokens) and verified interview terms.
+
+[glossary]
+== Glossary
+
+[[term-user]]
+User::
+_[type]_ in xref:src-api.adoc[`src/api`] (`usersClient.ts:11`) — User is the inferred TypeScript contract derived from UserSchema.
+
+[[term-userpanel]]
+UserPanel::
+_[component]_ in xref:src-features-users.adoc[`src/features/users`] (`UserPanel.tsx:14`) — UserPanel renders a table of Zod-validated User records.
+
+[[term-userpanelprops]]
+UserPanelProps::
+_[interface]_ in xref:src-features-users.adoc[`src/features/users`] (`UserPanel.tsx:4`) — UserPanelProps supplies preloaded or refreshed User rows.
+
+[[term-userschema]]
+UserSchema::
+_[zod_schema]_ in xref:src-api.adoc[`src/api`] (`usersClient.ts:4`) — UserSchema validates user API responses at runtime using Zod.

@@ -1,0 +1,12 @@
+= Module `src/components`
+:tsjig-slice: mod:src/components
+:tsjig-ast-hash: 8423ac9db238
+:tsjig-status: missing
+:toc:
+
+[NOTE]
+====
+This module has not been interviewed yet. Run `ts_doc_next_slice` (MCP) or `tsjig --doc-next` (CLI) to generate verified narrative documentation.
+====
+
+include::partial$src-components-facts.adoc[]

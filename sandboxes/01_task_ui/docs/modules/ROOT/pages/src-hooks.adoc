@@ -1,0 +1,12 @@
+= Module `src/hooks`
+:tsjig-slice: mod:src/hooks
+:tsjig-ast-hash: 8f747fca47c7
+:tsjig-status: missing
+:toc:
+
+[NOTE]
+====
+This module has not been interviewed yet. Run `ts_doc_next_slice` (MCP) or `tsjig --doc-next` (CLI) to generate verified narrative documentation.
+====
+
+include::partial$src-hooks-facts.adoc[]

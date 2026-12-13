@@ -1,0 +1,11 @@
+= Module `src/api`
+:tsjig-slice: mod:src/api
+:tsjig-ast-hash: c8af2175ddd6
+:tsjig-status: fresh
+:toc:
+
+== Overview
+
+Typed OpenAPI client (`startOrderSaga`) validating `SagaState` payloads at runtime with `SagaStateSchema`.
+
+include::partial$src-api-facts.adoc[]

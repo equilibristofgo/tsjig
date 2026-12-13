@@ -1,0 +1,29 @@
+= 02_openapi_zod_client — Verification & Evidence
+:tsjig-generated: true
+:toc:
+
+== Living Documentation Integrity (0 LLM Tokens)
+
+[cols="2,1,1,2,2", options="header"]
+|===
+| Slice | Status | Live AST Hash | Dead-Symbol Check | Last Verified (UTC)
+
+| xref:src-api.adoc[`mod:src/api`] | missing | `8eedce30eb86` | Pending interview | `—`
+| xref:src-features-users.adoc[`mod:src/features/users`] | missing | `1c5d6af74936` | Pending interview | `—`
+|===
+
+== Documentation Telemetry (Tokens & Time)
+
+[cols="2,2,2,1,1,1", options="header"]
+|===
+| Phase / Slice | Mode | Model | Prompt Tok | Output Tok | Time
+
+| TypeScript AST + Antora Render | `deterministic` | `tsc Compiler API` | 0 | 0 | `<50ms`
+| *Total* | — | — | *0* | *0* | *—*
+|===
+
+== Workspace Harness Signals
+
+* *tsconfig.json*: absent
+* *Shrinking baseline*: none
+* *Exported symbols indexed*: 6 across 2 module(s)

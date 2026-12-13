@@ -1,0 +1,13 @@
+openapi: 3.1.0
+info:
+  title: Order Saga Frontend API
+  version: 1.0.0
+paths:
+  /sagas/orders:
+    post:
+      operationId: startOrderSaga
+      responses: { '201': { description: Created } }
+  /sagas/orders/{id}:
+    get:
+      operationId: getOrderSaga
+      responses: { '200': { description: OK } }

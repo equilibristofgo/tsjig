@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "workspace_name": "03_mqtt_saga_dashboard",
+  "slices": {
+    "mod:src/api": {
+      "slice_id": "mod:src/api",
+      "module_name": "api",
+      "rel_dir": "src/api",
+      "ast_hash": "c8af2175ddd6",
+      "answer": {
+        "slice_id": "mod:src/api",
+        "ast_hash": "c8af2175ddd6",
+        "summary": "Typed OpenAPI client (`startOrderSaga`) validating `SagaState` payloads at runtime with `SagaStateSchema`.",
+        "glossary": {
+          "SagaStateSchema": "Zod runtime contract validating distributed order saga snapshots."
+        },
+        "telemetry": {
+          "mode": "mcp-interview",
+          "model": "host-llm",
+          "prompt_tokens": 420,
+          "output_tokens": 95,
+          "duration_ms": 740
+        },
+        "updated_at": "2026-12-13T15:57:21.753Z"
+      }
+    },
+    "mod:src/mqtt": {
+      "slice_id": "mod:src/mqtt",
+      "module_name": "mqtt",
+      "rel_dir": "src/mqtt",
+      "ast_hash": "957536712f04",
+      "answer": {
+        "slice_id": "mod:src/mqtt",
+        "ast_hash": "957536712f04",
+        "summary": "MQTT browser channel adapter (`MQTTClient`, `subscribeSagaEvents`) subscribing to AsyncAPI-verified Saga lifecycle topics.",
+        "glossary": {
+          "MQTTClient": "Injected pub/sub interface decoupling React hooks from the browser MQTT transport."
+        },
+        "telemetry": {
+          "mode": "mcp-interview",
+          "model": "host-llm",
+          "prompt_tokens": 390,
+          "output_tokens": 90,
+          "duration_ms": 700
+        },
+        "updated_at": "2026-12-13T15:57:21.933Z"
+      }
+    },
+    "mod:src/hooks": {
+      "slice_id": "mod:src/hooks",
+      "module_name": "hooks",
+      "rel_dir": "src/hooks",
+      "ast_hash": "f1cc4b789c11",
+      "answer": {
+        "slice_id": "mod:src/hooks",
+        "ast_hash": "f1cc4b789c11",
+        "summary": "Custom hook `useOrderSaga` returning `OrderSagaController` to submit orders via `startOrderSaga` and stream MQTT events via `subscribeSagaEvents`.",
+        "telemetry": {
+          "mode": "mcp-interview",
+          "model": "host-llm",
+          "prompt_tokens": 450,
+          "output_tokens": 105,
+          "duration_ms": 780
+        },
+        "updated_at": "2026-12-13T15:57:22.117Z"
+      }
+    },
+    "mod:src/pages": {
+      "slice_id": "mod:src/pages",
+      "module_name": "pages",
+      "rel_dir": "src/pages",
+      "ast_hash": "7a8809124e58",
+      "answer": {
+        "slice_id": "mod:src/pages",
+        "ast_hash": "7a8809124e58",
+        "summary": "Dashboard page `SagaDashboard` (`SagaDashboardProps`) rendering live `SagaState` status (`PENDING`, `COMPLETED`, `COMPENSATED`).",
+        "telemetry": {
+          "mode": "mcp-interview",
+          "model": "host-llm",
+          "prompt_tokens": 410,
+          "output_tokens": 95,
+          "duration_ms": 730
+        },
+        "updated_at": "2026-12-13T15:57:22.302Z"
+      }
+    }
+  }
+}

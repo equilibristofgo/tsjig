@@ -1,0 +1,6 @@
+* xref:index.adoc[Overview]
+* xref:src-api.adoc[Module `src/api`]
+* xref:src-features-users.adoc[Module `src/features/users`]
+* xref:glossary.adoc[Domain & UI Glossary]
+* xref:rules.adoc[Architecture Rules (ADRs)]
+* xref:evidence.adoc[Verification & Evidence]

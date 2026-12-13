@@ -1,0 +1,12 @@
+= 02_openapi_zod_client — Architecture Rules (Executable ADRs)
+:tsjig-generated: true
+:toc:
+
+Every architectural rule under `.tsjig/rules.json` is an **executable ADR** enforced at **0 LLM tokens**.
+
+[cols="2,1,4,4", options="header"]
+|===
+| Rule | Severity | Description | Prescriptive Diagnostic
+
+| `noDirectFetchOutsideApi` | `error` | Forces all HTTP calls through the OpenAPI-generated client in src/api/. | Contract-first API: update openapi.yaml and run ts_generate_contracts instead of calling fetch() directly. (Canonical example: src/api/)
+|===

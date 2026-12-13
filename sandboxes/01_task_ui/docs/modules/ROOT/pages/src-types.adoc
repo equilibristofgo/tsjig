@@ -1,0 +1,12 @@
+= Module `src/types`
+:tsjig-slice: mod:src/types
+:tsjig-ast-hash: 0af048977afb
+:tsjig-status: missing
+:toc:
+
+[NOTE]
+====
+This module has not been interviewed yet. Run `ts_doc_next_slice` (MCP) or `tsjig --doc-next` (CLI) to generate verified narrative documentation.
+====
+
+include::partial$src-types-facts.adoc[]

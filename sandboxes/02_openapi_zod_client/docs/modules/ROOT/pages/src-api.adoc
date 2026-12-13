@@ -1,0 +1,12 @@
+= Module `src/api`
+:tsjig-slice: mod:src/api
+:tsjig-ast-hash: 8eedce30eb86
+:tsjig-status: missing
+:toc:
+
+[NOTE]
+====
+This module has not been interviewed yet. Run `ts_doc_next_slice` (MCP) or `tsjig --doc-next` (CLI) to generate verified narrative documentation.
+====
+
+include::partial$src-api-facts.adoc[]

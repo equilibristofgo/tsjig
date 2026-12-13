@@ -1,0 +1,36 @@
+= 03_mqtt_saga_dashboard — Domain & UI Glossary
+:tsjig-generated: true
+:toc:
+
+Ubiquitous frontend/domain dictionary auto-built from TypeScript/React AST symbols (0 tokens) and verified interview terms.
+
+[glossary]
+== Glossary
+
+[[term-mqttclient]]
+MQTTClient::
+_[domain-term]_ in xref:src-mqtt.adoc[`src/mqtt`] — Injected pub/sub interface decoupling React hooks from the browser MQTT transport.
+
+[[term-ordersagacontroller]]
+OrderSagaController::
+_[interface]_ in xref:src-hooks.adoc[`src/hooks`] (`useOrderSaga.ts:5`) — OrderSagaController exposes actions and MQTT event wiring for the SagaDashboard UI.
+
+[[term-sagadashboard]]
+SagaDashboard::
+_[component]_ in xref:src-pages.adoc[`src/pages`] (`SagaDashboard.tsx:9`) — SagaDashboard displays real-time Order Saga status (PENDING, COMPLETED, or COMPENSATED).
+
+[[term-sagadashboardprops]]
+SagaDashboardProps::
+_[interface]_ in xref:src-pages.adoc[`src/pages`] (`SagaDashboard.tsx:4`) — SagaDashboardProps passes current saga state to the live dashboard page.
+
+[[term-sagastate]]
+SagaState::
+_[type]_ in xref:src-api.adoc[`src/api`] (`sagas.ts:14`) — SagaState represents the live backend state of a distributed order saga.
+
+[[term-sagastateschema]]
+SagaStateSchema::
+_[domain-term]_ in xref:src-api.adoc[`src/api`] — Zod runtime contract validating distributed order saga snapshots.
+
+[[term-useordersaga]]
+useOrderSaga::
+_[hook]_ in xref:src-hooks.adoc[`src/hooks`] (`useOrderSaga.ts:11`) — useOrderSaga orchestrates OpenAPI saga submission and live MQTT status streaming.

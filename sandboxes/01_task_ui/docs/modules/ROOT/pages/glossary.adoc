@@ -1,0 +1,32 @@
+= 01_task_ui — Domain & UI Glossary
+:tsjig-generated: true
+:toc:
+
+Ubiquitous frontend/domain dictionary auto-built from TypeScript/React AST symbols (0 tokens) and verified interview terms.
+
+[glossary]
+== Glossary
+
+[[term-createtaskinput]]
+CreateTaskInput::
+_[interface]_ in xref:src-types.adoc[`src/types`] (`task.ts:9`) — CreateTaskInput carries validated user input for creating a Task.
+
+[[term-task]]
+Task::
+_[interface]_ in xref:src-types.adoc[`src/types`] (`task.ts:2`) — Task represents a single item in the task UI.
+
+[[term-tasklist]]
+TaskList::
+_[component]_ in xref:src-components.adoc[`src/components`] (`TaskList.tsx:10`) — TaskList renders an accessible list of Task rows with completion toggles.
+
+[[term-tasklistprops]]
+TaskListProps::
+_[interface]_ in xref:src-components.adoc[`src/components`] (`TaskList.tsx:4`) — TaskListProps configures rendering and toggle callbacks for TaskList.
+
+[[term-taskstate]]
+TaskState::
+_[interface]_ in xref:src-hooks.adoc[`src/hooks`] (`useTasks.ts:4`) — TaskState models the immutable task collection managed by useTasks.
+
+[[term-usetasks]]
+useTasks::
+_[hook]_ in xref:src-hooks.adoc[`src/hooks`] (`useTasks.ts:11`) — useTasks creates and manages an in-memory list of Task items.

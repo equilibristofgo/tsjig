@@ -1,0 +1,6 @@
+name: 03-mqtt-saga-dashboard
+title: 03_mqtt_saga_dashboard
+version: 'dev'
+start_page: ROOT:index.adoc
+nav:
+  - modules/ROOT/nav.adoc

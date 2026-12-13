@@ -1,0 +1,24 @@
+{
+  "name": "tsjig",
+  "version": "1.0.0",
+  "description": "Deterministic Agent Harness & MCP Server for TypeScript / React / Vite (sibling of gojig)",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": {
+    "tsjig": "./dist/src/cli/main.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "typecheck": "tsc --noEmit",
+    "explain:html": "npm run build && node dist/src/cli/main.js --explain --explain-format=html --explain-out=harness.html",
+    "docs:build": "./scripts/antora_preview.sh --build-only",
+    "docs:serve": "./scripts/antora_preview.sh --port 8091"
+  },
+  "dependencies": {
+    "typescript": "^5.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0"
+  }
+}

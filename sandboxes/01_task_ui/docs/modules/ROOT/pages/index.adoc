@@ -1,0 +1,33 @@
+= 01_task_ui — Frontend Living Documentation
+:tsjig-generated: true
+:toc:
+
+== About This Documentation
+
+Maintained incrementally by **`tsjig`** (TypeScript/React Compiler API + Reverse MCP Interview + Antora).
+
+== Documentation Health
+
+[cols="1,1,1,1", options="header"]
+|===
+| Total Modules | Fresh | Stale | Pending
+
+| 3 | 0 | 0 | 3
+|===
+
+== Module Inventory
+
+[cols="2,1,1,5", options="header"]
+|===
+| Module | Status | AST Hash | Summary
+
+| xref:src-types.adoc[`src/types`] | missing | `0af048977afb` | _Pending interview (`ts_doc_next_slice`)_
+| xref:src-components.adoc[`src/components`] | missing | `8423ac9db238` | _Pending interview (`ts_doc_next_slice`)_
+| xref:src-hooks.adoc[`src/hooks`] | missing | `8f747fca47c7` | _Pending interview (`ts_doc_next_slice`)_
+|===
+
+== Module Dependency DAG (Leaf → Root)
+
+. xref:src-types.adoc[`src/types`] — _leaf module (0 internal deps)_
+. xref:src-components.adoc[`src/components`] → depends on xref:src-types.adoc[`src/types`]
+. xref:src-hooks.adoc[`src/hooks`] → depends on xref:src-types.adoc[`src/types`]

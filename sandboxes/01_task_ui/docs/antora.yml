@@ -1,0 +1,6 @@
+name: 01-task-ui
+title: 01_task_ui
+version: 'dev'
+start_page: ROOT:index.adoc
+nav:
+  - modules/ROOT/nav.adoc

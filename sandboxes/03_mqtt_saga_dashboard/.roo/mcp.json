@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "tsjig": {
+      "command": "node",
+      "args": [
+        "/home/jose/workspace/equilibristofgo/tsjig/dist/src/cli/main.js",
+        "--serve-mcp",
+        "--workspace",
+        "/home/jose/workspace/equilibristofgo/tsjig/sandboxes/03_mqtt_saga_dashboard"
+      ]
+    }
+  }
+}

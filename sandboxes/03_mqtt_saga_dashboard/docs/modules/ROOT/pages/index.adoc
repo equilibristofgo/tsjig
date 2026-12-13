@@ -1,0 +1,35 @@
+= 03_mqtt_saga_dashboard — Frontend Living Documentation
+:tsjig-generated: true
+:toc:
+
+== About This Documentation
+
+Maintained incrementally by **`tsjig`** (TypeScript/React Compiler API + Reverse MCP Interview + Antora).
+
+== Documentation Health
+
+[cols="1,1,1,1", options="header"]
+|===
+| Total Modules | Fresh | Stale | Pending
+
+| 4 | 4 | 0 | 0
+|===
+
+== Module Inventory
+
+[cols="2,1,1,5", options="header"]
+|===
+| Module | Status | AST Hash | Summary
+
+| xref:src-api.adoc[`src/api`] | fresh | `c8af2175ddd6` | Typed OpenAPI client (`startOrderSaga`) validating `SagaState` payloads at runtime with `SagaStateSchema`.
+| xref:src-mqtt.adoc[`src/mqtt`] | fresh | `957536712f04` | MQTT browser channel adapter (`MQTTClient`, `subscribeSagaEvents`) subscribing to AsyncAPI-verified Saga lifecycle topics.
+| xref:src-hooks.adoc[`src/hooks`] | fresh | `f1cc4b789c11` | Custom hook `useOrderSaga` returning `OrderSagaController` to submit orders via `startOrderSaga` and stream MQTT events via `subscribeSagaEvents`.
+| xref:src-pages.adoc[`src/pages`] | fresh | `7a8809124e58` | Dashboard page `SagaDashboard` (`SagaDashboardProps`) rendering live `SagaState` status (`PENDING`, `COMPLETED`, `COMPENSATED`).
+|===
+
+== Module Dependency DAG (Leaf → Root)
+
+. xref:src-api.adoc[`src/api`] — _leaf module (0 internal deps)_
+. xref:src-mqtt.adoc[`src/mqtt`] — _leaf module (0 internal deps)_
+. xref:src-hooks.adoc[`src/hooks`] → depends on xref:src-api.adoc[`src/api`], xref:src-mqtt.adoc[`src/mqtt`]
+. xref:src-pages.adoc[`src/pages`] → depends on xref:src-api.adoc[`src/api`]

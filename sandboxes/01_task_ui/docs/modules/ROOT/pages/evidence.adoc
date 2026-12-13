@@ -1,0 +1,30 @@
+= 01_task_ui — Verification & Evidence
+:tsjig-generated: true
+:toc:
+
+== Living Documentation Integrity (0 LLM Tokens)
+
+[cols="2,1,1,2,2", options="header"]
+|===
+| Slice | Status | Live AST Hash | Dead-Symbol Check | Last Verified (UTC)
+
+| xref:src-types.adoc[`mod:src/types`] | missing | `0af048977afb` | Pending interview | `—`
+| xref:src-components.adoc[`mod:src/components`] | missing | `8423ac9db238` | Pending interview | `—`
+| xref:src-hooks.adoc[`mod:src/hooks`] | missing | `8f747fca47c7` | Pending interview | `—`
+|===
+
+== Documentation Telemetry (Tokens & Time)
+
+[cols="2,2,2,1,1,1", options="header"]
+|===
+| Phase / Slice | Mode | Model | Prompt Tok | Output Tok | Time
+
+| TypeScript AST + Antora Render | `deterministic` | `tsc Compiler API` | 0 | 0 | `<50ms`
+| *Total* | — | — | *0* | *0* | *—*
+|===
+
+== Workspace Harness Signals
+
+* *tsconfig.json*: absent
+* *Shrinking baseline*: none
+* *Exported symbols indexed*: 6 across 3 module(s)

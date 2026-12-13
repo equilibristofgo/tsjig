@@ -1,0 +1,6 @@
+name: 02-openapi-zod-client
+title: 02_openapi_zod_client
+version: 'dev'
+start_page: ROOT:index.adoc
+nav:
+  - modules/ROOT/nav.adoc

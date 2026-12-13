@@ -1,0 +1,211 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { planImpact } from "../agent/ast_inspector.js";
+import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
+import { renderAntoraDocs } from "../agent/doc_antora.js";
+import { commitDocSlice, DocAnswer, nextDocSlice } from "../agent/doc_interview.js";
+import { explainHarness } from "../agent/explain.js";
+import { generateHumanBrief } from "../agent/human.js";
+import { initWorkspace } from "../agent/init_workspace.js";
+import { prepareVerifiedPR } from "../agent/pr_prep.js";
+import { searchRelativeCode } from "../agent/relative_search.js";
+import { mineConventions, runVerificationLadder, snapshotBaseline } from "../agent/rules_engine.js";
+import { TsjigMCPServer } from "../mcp/server.js";
+
+export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string; usage: string }> }> = [
+  {
+    title: "Core & MCP Server",
+    flags: [
+      { name: "--workspace", usage: "Path to target TypeScript/React workspace (default: cwd)" },
+      { name: "--serve-mcp", usage: "Run tsjig as a JSON-RPC 2.0 MCP stdio server" },
+      { name: "--init", usage: "Bootstrap tsjig non-destructively (.roo/mcp.json + .tsjig/repo-map.md)" },
+      { name: "--plan", usage: "Phase 1 read-only impact plan (pair with --goal)" },
+      { name: "--goal", usage: "Goal string used with --plan or --human" },
+      { name: "--human", usage: "Generate .tsjig_human_prompt.md with linked Human Workbench Context (0 tokens)" },
+      { name: "--verify", usage: "Run Phase 3 Verification Ladder (tsc, eslint, .tsjig rules + baseline, unit tests)" },
+    ],
+  },
+  {
+    title: "Live Introspection & Living Antora Docs (0 LLM tokens)",
+    flags: [
+      { name: "--explain", usage: "Live harness introspection report" },
+      { name: "--explain-scope", usage: "Scope: all | pipeline | workspace | workflows" },
+      { name: "--explain-format", usage: "Format: markdown | compact | json | mermaid | html" },
+      { name: "--explain-out", usage: "Write --explain output to file path (e.g. harness.html)" },
+      { name: "--doc-next", usage: "Output next missing/stale TS/React module slice + questions as JSON" },
+      { name: "--doc-commit", usage: "Validate and commit DocAnswer JSON (or @file.json) and render Antora docs" },
+      { name: "--doc-render", usage: "Regenerate Antora partials, glossary, rules, nav, and index (0 tokens)" },
+      { name: "--doc-out", usage: "Output Antora directory relative to workspace (default: docs)" },
+      { name: "--doc-module", usage: "Antora module name (default: ROOT; use e.g. tech for existing Antora repos)" },
+    ],
+  },
+  {
+    title: "Style Harness, Discovery & Legacy Repos (0 LLM tokens)",
+    flags: [
+      { name: "--relative", usage: "Search workspace TS/React symbols + living docs/glossary (BM25 + trigrams)" },
+      { name: "--target-type", usage: "Optional TypeScript type/component boost for --relative" },
+      { name: "--baseline-snapshot", usage: "Freeze existing rule violations into .tsjig/baseline.json" },
+      { name: "--mine-conventions", usage: "Mine competing TS/React idioms from AST ('Git proposes, human decides')" },
+    ],
+  },
+  {
+    title: "Contracts, Security & PR Delivery (0 LLM tokens)",
+    flags: [
+      { name: "--audit", usage: "Audit OpenAPI route drift, AsyncAPI/MQTT drift, secrets, XSS, and bundle budget" },
+      { name: "--generate-contracts", usage: "Run OpenAPI/Zod codegen (npm run generate-api) at 0 tokens" },
+      { name: "--enforce-contract-rules", usage: "With --generate-contracts: install noDirectFetchOutsideApi rule" },
+      { name: "--prepare-pr", usage: "Verify tsc, tests, secret scan, and living-docs freshness to draft a PR" },
+      { name: "--pr-title", usage: "Optional conventional PR title used with --prepare-pr" },
+    ],
+  },
+];
+
+export function formatCLIUsage(): string {
+  const lines: string[] = [
+    "tsjig — Deterministic Agent Harness & MCP Server for TypeScript / React / Vite",
+    "Usage: tsjig [flags]",
+    "",
+  ];
+  for (const grp of CLI_FLAG_GROUPS) {
+    lines.push(`${grp.title}:`);
+    for (const f of grp.flags) {
+      lines.push(`  ${f.name.padEnd(28)} ${f.usage}`);
+    }
+    lines.push("");
+  }
+  lines.push("Environment:");
+  lines.push("  MCP_WIRE_LOG                 Optional path to log raw MCP JSON-RPC stdio traffic");
+  return lines.join("\n");
+}
+
+function parseArgs(argv: string[]): Record<string, string | boolean> {
+  const out: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const tok = argv[i];
+    if (!tok.startsWith("--")) continue;
+    const eq = tok.indexOf("=");
+    if (eq > 0) {
+      out[tok.slice(0, eq)] = tok.slice(eq + 1);
+      continue;
+    }
+    const next = argv[i + 1];
+    if (next && !next.startsWith("--")) {
+      out[tok] = next;
+      i++;
+    } else {
+      out[tok] = true;
+    }
+  }
+  return out;
+}
+
+async function run() {
+  const args = parseArgs(process.argv.slice(2));
+  if (args["--help"] || args["-h"] || Object.keys(args).length === 0) {
+    console.log(formatCLIUsage());
+    return;
+  }
+
+  const ws = path.resolve(typeof args["--workspace"] === "string" ? args["--workspace"] : process.cwd());
+
+  if (args["--serve-mcp"]) {
+    process.stderr.write(`🚀 [MCP SERVER] tsjig listening on stdio (workspace: ${ws})...\n`);
+    const srv = new TsjigMCPServer(ws);
+    await srv.serveStdio();
+    return;
+  }
+  if (args["--init"]) {
+    console.log(JSON.stringify(initWorkspace(ws), null, 2));
+    return;
+  }
+  if (args["--explain"]) {
+    const scope = typeof args["--explain-scope"] === "string" ? args["--explain-scope"] : "all";
+    const format = typeof args["--explain-format"] === "string" ? args["--explain-format"] : "markdown";
+    const report = explainHarness(ws, scope, format);
+    if (typeof args["--explain-out"] === "string") {
+      const outAbs = path.resolve(args["--explain-out"]);
+      fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+      fs.writeFileSync(outAbs, report, "utf-8");
+      console.log(`✅ Wrote ${args["--explain-out"]} (${format} format, ${report.length} bytes)`);
+    } else {
+      console.log(report);
+    }
+    return;
+  }
+  if (args["--plan"]) {
+    const goal = typeof args["--goal"] === "string" ? args["--goal"] : "";
+    console.log(JSON.stringify(planImpact(ws, goal), null, 2));
+    return;
+  }
+  if (args["--human"]) {
+    const goal = typeof args["--goal"] === "string" ? args["--goal"] : "Implement requested UI change";
+    const res = generateHumanBrief(ws, goal);
+    console.log(`✅ Wrote ${res.file_path}`);
+    return;
+  }
+  if (args["--verify"]) {
+    const rep = runVerificationLadder(ws);
+    console.log(JSON.stringify(rep, null, 2));
+    if (!rep.passed) process.exit(1);
+    return;
+  }
+  if (typeof args["--relative"] === "string") {
+    const targetType = typeof args["--target-type"] === "string" ? args["--target-type"] : "";
+    console.log(JSON.stringify(searchRelativeCode(ws, args["--relative"], targetType, 5), null, 2));
+    return;
+  }
+  if (args["--baseline-snapshot"]) {
+    console.log("✅", snapshotBaseline(ws).message);
+    return;
+  }
+  if (args["--mine-conventions"]) {
+    console.log(JSON.stringify(mineConventions(ws), null, 2));
+    return;
+  }
+  if (args["--doc-next"]) {
+    console.log(JSON.stringify(nextDocSlice(ws), null, 2));
+    return;
+  }
+  if (typeof args["--doc-commit"] === "string") {
+    let raw = args["--doc-commit"];
+    if (raw.startsWith("@")) raw = fs.readFileSync(raw.slice(1), "utf-8");
+    const ans = JSON.parse(raw) as DocAnswer;
+    console.log(commitDocSlice(ws, ans, true));
+    return;
+  }
+  if (args["--doc-render"]) {
+    const outDir = typeof args["--doc-out"] === "string" ? args["--doc-out"] : "docs";
+    const moduleName = typeof args["--doc-module"] === "string" ? args["--doc-module"] : "ROOT";
+    const written = renderAntoraDocs(ws, { outDir, moduleName });
+    console.log(`✅ Rendered ${written.length} Antora file(s) in ${outDir}/modules/${moduleName}: ${written.join(", ")}`);
+    return;
+  }
+  if (args["--audit"]) {
+    const rep = auditContracts(ws);
+    console.log(JSON.stringify(rep, null, 2));
+    if (!rep.passed) process.exit(1);
+    return;
+  }
+  if (args["--generate-contracts"]) {
+    const rep = generateContracts(ws, Boolean(args["--enforce-contract-rules"]));
+    console.log(JSON.stringify(rep, null, 2));
+    return;
+  }
+  if (args["--prepare-pr"]) {
+    const title = typeof args["--pr-title"] === "string" ? args["--pr-title"] : "";
+    const rep = prepareVerifiedPR(ws, title);
+    console.log(rep.markdown_body);
+    if (!rep.ready_for_sign_off) process.exit(1);
+    return;
+  }
+
+  console.log(formatCLIUsage());
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  run().catch((err) => {
+    console.error("❌ tsjig error:", err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

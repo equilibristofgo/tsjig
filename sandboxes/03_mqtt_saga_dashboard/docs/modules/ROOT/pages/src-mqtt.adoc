@@ -1,0 +1,11 @@
+= Module `src/mqtt`
+:tsjig-slice: mod:src/mqtt
+:tsjig-ast-hash: 957536712f04
+:tsjig-status: fresh
+:toc:
+
+== Overview
+
+MQTT browser channel adapter (`MQTTClient`, `subscribeSagaEvents`) subscribing to AsyncAPI-verified Saga lifecycle topics.
+
+include::partial$src-mqtt-facts.adoc[]

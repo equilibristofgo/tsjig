@@ -1,0 +1,11 @@
+= Module `src/hooks`
+:tsjig-slice: mod:src/hooks
+:tsjig-ast-hash: f1cc4b789c11
+:tsjig-status: fresh
+:toc:
+
+== Overview
+
+Custom hook `useOrderSaga` returning `OrderSagaController` to submit orders via `startOrderSaga` and stream MQTT events via `subscribeSagaEvents`.
+
+include::partial$src-hooks-facts.adoc[]

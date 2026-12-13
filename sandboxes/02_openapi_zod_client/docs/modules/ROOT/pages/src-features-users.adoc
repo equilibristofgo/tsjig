@@ -1,0 +1,12 @@
+= Module `src/features/users`
+:tsjig-slice: mod:src/features/users
+:tsjig-ast-hash: 1c5d6af74936
+:tsjig-status: missing
+:toc:
+
+[NOTE]
+====
+This module has not been interviewed yet. Run `ts_doc_next_slice` (MCP) or `tsjig --doc-next` (CLI) to generate verified narrative documentation.
+====
+
+include::partial$src-features-users-facts.adoc[]

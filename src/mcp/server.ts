@@ -1,0 +1,307 @@
+import fs from "node:fs";
+import readline from "node:readline";
+import { planImpact } from "../agent/ast_inspector.js";
+import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
+import { commitDocSlice, DocAnswer, nextDocSlice, scanWorkspaceDocSlices } from "../agent/doc_interview.js";
+import { explainHarness } from "../agent/explain.js";
+import { generateHumanBrief } from "../agent/human.js";
+import { initWorkspace } from "../agent/init_workspace.js";
+import { prepareVerifiedPR } from "../agent/pr_prep.js";
+import { searchRelativeCode } from "../agent/relative_search.js";
+import { addStyleRule, mineConventions, runVerificationLadder, snapshotBaseline } from "../agent/rules_engine.js";
+
+export interface RPCRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+export interface RPCResponse {
+  jsonrpc: "2.0";
+  id: string | number | null;
+  result?: unknown;
+  error?: { code: number; message: string };
+}
+
+export interface MCPToolDef {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export function getMCPToolDefinitions(): MCPToolDef[] {
+  return [
+    {
+      name: "ts_explain_harness",
+      description: "[Live Introspection & Playbooks] Explains active TypeScript/React guardrails, binaries, rules, module DAG, and recommended tool workflows.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          scope: { type: "string", description: "all | pipeline | workspace | workflows" },
+          format: { type: "string", description: "markdown | compact | json | mermaid | html" },
+        },
+      },
+    },
+    {
+      name: "ts_init_workspace",
+      description: "[New Repo Quickstart: 0 Tokens] Bootstraps tsjig non-destructively: probes binaries, writes .roo/mcp.json (if absent), and generates .tsjig/repo-map.md.",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ts_plan_impact",
+      description: "[Phase 1: Read-Only, 0 Tokens] Uses the TypeScript Compiler API to locate target React components/hooks/types, referencing files, and topological DAG.",
+      inputSchema: {
+        type: "object",
+        properties: { goal: { type: "string", description: "Feature or refactor goal" } },
+        required: ["goal"],
+      },
+    },
+    {
+      name: "ts_ast_skeleton",
+      description: "[Phase 2 Context: 0 Tokens] Extracts compact exported TypeScript/React AST signatures for a module slice_id.",
+      inputSchema: {
+        type: "object",
+        properties: { slice_id: { type: "string", description: "Module slice_id (e.g. mod:src/hooks)" } },
+        required: ["slice_id"],
+      },
+    },
+    {
+      name: "ts_verify",
+      description: "[Phase 3: Verification Ladder, 0 Tokens] Runs tsc --noEmit, eslint, .tsjig AST rules + Shrinking Baseline, and unit tests, returning a Guardrail Receipt.",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ts_human_brief",
+      description: "[Human Workbench Mode: 0 Tokens] Writes .tsjig_human_prompt.md with clickable file:// links to symbols, callers, rules, glossary, and test commands.",
+      inputSchema: {
+        type: "object",
+        properties: { goal: { type: "string", description: "Feature or refactor goal for the developer" } },
+        required: ["goal"],
+      },
+    },
+    {
+      name: "ts_search_relative_code",
+      description: "[Level 0 Discovery: 0 Tokens] BM25+trigram search across both TS/React AST symbols and verified living docs/glossary.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
+          target_type: { type: "string" },
+          limit: { type: "number" },
+        },
+        required: ["query"],
+      },
+    },
+    {
+      name: "ts_add_style_rule",
+      description: "[Architecture Harness] Adds a prescriptive architectural rule with optional Canonical example pointer to .tsjig/rules.json.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          description: { type: "string" },
+          pattern: { type: "string" },
+          message: { type: "string" },
+          scope_regex: { type: "string" },
+          exclude_regex: { type: "string" },
+          canonical_example: { type: "string" },
+          severity: { type: "string" },
+        },
+        required: ["name", "pattern", "message"],
+      },
+    },
+    {
+      name: "ts_baseline_snapshot",
+      description: "[Legacy Shrinking Baseline: 0 Tokens] Freezes existing rule violations into .tsjig/baseline.json so only new violations block.",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ts_mine_conventions",
+      description: "[Git Convention Mining: 0 Tokens] Mines competing TS/React idioms from AST ('Git proposes, the human decides').",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ts_doc_next_slice",
+      description: "[Living Docs Interview: Read-Only, 0 Tokens] Returns the next missing/stale TS/React module slice with AST traits and targeted questions.",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ts_doc_commit_slice",
+      description: "[Living Docs Interview: Verify & Render] Validates LLM answer against TS AST (dead-symbol check), updates .tsjig/doc_state.json, and renders Antora docs.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          answer_json: { type: "string" },
+          render_antora: { type: "boolean" },
+        },
+        required: ["answer_json"],
+      },
+    },
+    {
+      name: "ts_audit_contracts",
+      description: "[Contracts, Security & Bundle Audit: 0 Tokens] Audits OpenAPI route drift, AsyncAPI/MQTT topic drift, secrets, React XSS sinks, and JS bundle size.",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ts_generate_contracts",
+      description: "[Contract-First Codegen: 0 Tokens] Runs OpenAPI/Zod codegen (npm run generate-api) and optionally writes noDirectFetchOutsideApi rules.",
+      inputSchema: {
+        type: "object",
+        properties: { enforce_rules: { type: "boolean" } },
+      },
+    },
+    {
+      name: "ts_prepare_pr",
+      description: "[Verified PR Delivery: Read-Only, 0 Tokens] Verifies tsc, tests, secret scan, and living-docs freshness to draft a PR requiring human sign-off.",
+      inputSchema: {
+        type: "object",
+        properties: { title: { type: "string" } },
+      },
+    },
+  ];
+}
+
+export class TsjigMCPServer {
+  constructor(private readonly workspaceDir: string) {}
+
+  handleRequest(req: RPCRequest): RPCResponse | null {
+    if (req.id === undefined || req.id === null) {
+      return null;
+    }
+
+    switch (req.method) {
+      case "ping":
+        return { jsonrpc: "2.0", id: req.id, result: {} };
+      case "resources/list":
+        return { jsonrpc: "2.0", id: req.id, result: { resources: [] } };
+      case "resources/templates/list":
+        return { jsonrpc: "2.0", id: req.id, result: { resourceTemplates: [] } };
+      case "prompts/list":
+        return { jsonrpc: "2.0", id: req.id, result: { prompts: [] } };
+      case "initialize":
+        return {
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            protocolVersion: "2024-11-05",
+            capabilities: { tools: {} },
+            serverInfo: { name: "tsjig", version: "1.0.0" },
+          },
+        };
+      case "tools/list":
+        return { jsonrpc: "2.0", id: req.id, result: { tools: getMCPToolDefinitions() } };
+      case "tools/call": {
+        const name = String(req.params?.name || "");
+        const args = (req.params?.arguments as Record<string, unknown>) || {};
+        try {
+          const text = this.callTool(name, args);
+          return {
+            jsonrpc: "2.0",
+            id: req.id,
+            result: { content: [{ type: "text", text }], isError: false },
+          };
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          return {
+            jsonrpc: "2.0",
+            id: req.id,
+            result: { content: [{ type: "text", text: `Tool error: ${msg}` }], isError: true },
+          };
+        }
+      }
+      default:
+        return { jsonrpc: "2.0", id: req.id, error: { code: -32601, message: `method '${req.method}' not found` } };
+    }
+  }
+
+  private callTool(name: string, args: Record<string, unknown>): string {
+    const ws = this.workspaceDir;
+    switch (name) {
+      case "ts_explain_harness":
+        return explainHarness(ws, String(args.scope || "all"), String(args.format || "markdown"));
+      case "ts_init_workspace":
+        return JSON.stringify(initWorkspace(ws), null, 2);
+      case "ts_plan_impact":
+        return JSON.stringify(planImpact(ws, String(args.goal || "")), null, 2);
+      case "ts_ast_skeleton": {
+        const sid = String(args.slice_id || "");
+        const slices = scanWorkspaceDocSlices(ws);
+        const found = slices.find((s) => s.slice_id === sid) ?? slices[0];
+        if (!found) throw new Error("No TypeScript/React slices found in workspace");
+        return found.code_skeleton || "// (no exported symbols)";
+      }
+      case "ts_verify":
+        return JSON.stringify(runVerificationLadder(ws), null, 2);
+      case "ts_human_brief": {
+        const res = generateHumanBrief(ws, String(args.goal || ""));
+        return `✅ Wrote ${res.file_path}\n\n${res.markdown}`;
+      }
+      case "ts_search_relative_code":
+        return JSON.stringify(
+          searchRelativeCode(ws, String(args.query || ""), String(args.target_type || ""), Number(args.limit || 5)),
+          null,
+          2,
+        );
+      case "ts_add_style_rule":
+        return addStyleRule(ws, {
+          name: String(args.name || ""),
+          description: String(args.description || ""),
+          pattern: String(args.pattern || ""),
+          message: String(args.message || ""),
+          scope_regex: args.scope_regex ? String(args.scope_regex) : undefined,
+          exclude_regex: args.exclude_regex ? String(args.exclude_regex) : undefined,
+          canonical_example: args.canonical_example ? String(args.canonical_example) : undefined,
+          severity: args.severity === "warning" ? "warning" : "error",
+        });
+      case "ts_baseline_snapshot":
+        return snapshotBaseline(ws).message;
+      case "ts_mine_conventions":
+        return JSON.stringify(mineConventions(ws), null, 2);
+      case "ts_doc_next_slice":
+        return JSON.stringify(nextDocSlice(ws), null, 2);
+      case "ts_doc_commit_slice": {
+        const ans = JSON.parse(String(args.answer_json || "{}")) as DocAnswer;
+        const render = args.render_antora === undefined ? true : Boolean(args.render_antora);
+        return commitDocSlice(ws, ans, render);
+      }
+      case "ts_audit_contracts":
+        return JSON.stringify(auditContracts(ws), null, 2);
+      case "ts_generate_contracts":
+        return JSON.stringify(generateContracts(ws, Boolean(args.enforce_rules)), null, 2);
+      case "ts_prepare_pr":
+        return JSON.stringify(prepareVerifiedPR(ws, String(args.title || "")), null, 2);
+      default:
+        throw new Error(`tool '${name}' not found`);
+    }
+  }
+
+  serveStdio(): Promise<void> {
+    const wireLog = process.env.MCP_WIRE_LOG || "";
+    const logWire = (dir: string, payload: string) => {
+      if (!wireLog) return;
+      fs.appendFileSync(wireLog, `${dir} ${payload}\n`, "utf-8");
+    };
+
+    const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+    return new Promise((resolve) => {
+      rl.on("line", (line) => {
+        if (!line.trim()) return;
+        logWire("<<<", line);
+        let req: RPCRequest;
+        try {
+          req = JSON.parse(line) as RPCRequest;
+        } catch {
+          return;
+        }
+        const resp = this.handleRequest(req);
+        if (resp) {
+          const out = JSON.stringify(resp);
+          logWire(">>>", out);
+          process.stdout.write(out + "\n");
+        }
+      });
+      rl.on("close", () => resolve());
+    });
+  }
+}

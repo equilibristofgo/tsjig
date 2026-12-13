@@ -1,0 +1,11 @@
+[
+  {
+    "name": "noDirectFetchOutsideApi",
+    "description": "Forces all HTTP calls through the OpenAPI-generated client in src/api/.",
+    "pattern": "\\bfetch\\s*\\(",
+    "message": "Contract-first API: update openapi.yaml and run ts_generate_contracts instead of calling fetch() directly. (Canonical example: src/api/)",
+    "exclude_regex": "(^src/api/|\\.(test|spec)\\.(ts|tsx)$)",
+    "canonical_example": "src/api/",
+    "severity": "error"
+  }
+]

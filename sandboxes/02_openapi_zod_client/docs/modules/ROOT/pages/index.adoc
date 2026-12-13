@@ -1,0 +1,31 @@
+= 02_openapi_zod_client — Frontend Living Documentation
+:tsjig-generated: true
+:toc:
+
+== About This Documentation
+
+Maintained incrementally by **`tsjig`** (TypeScript/React Compiler API + Reverse MCP Interview + Antora).
+
+== Documentation Health
+
+[cols="1,1,1,1", options="header"]
+|===
+| Total Modules | Fresh | Stale | Pending
+
+| 2 | 0 | 0 | 2
+|===
+
+== Module Inventory
+
+[cols="2,1,1,5", options="header"]
+|===
+| Module | Status | AST Hash | Summary
+
+| xref:src-api.adoc[`src/api`] | missing | `8eedce30eb86` | _Pending interview (`ts_doc_next_slice`)_
+| xref:src-features-users.adoc[`src/features/users`] | missing | `1c5d6af74936` | _Pending interview (`ts_doc_next_slice`)_
+|===
+
+== Module Dependency DAG (Leaf → Root)
+
+. xref:src-api.adoc[`src/api`] — _leaf module (0 internal deps)_
+. xref:src-features-users.adoc[`src/features/users`] → depends on xref:src-api.adoc[`src/api`]

@@ -1,0 +1,10 @@
+asyncapi: 3.0.0
+info:
+  title: Order Saga Frontend MQTT Channels
+  version: 1.0.0
+channels:
+  orders/created: {}
+  inventory/reserved: {}
+  inventory/compensate: {}
+  payment/succeeded: {}
+  payment/failed: {}
