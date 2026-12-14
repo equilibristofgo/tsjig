@@ -171,7 +171,11 @@ async function run() {
     let raw = args["--doc-commit"];
     if (raw.startsWith("@")) raw = fs.readFileSync(raw.slice(1), "utf-8");
     const ans = JSON.parse(raw) as DocAnswer;
-    console.log(commitDocSlice(ws, ans, true));
+    const outDir = typeof args["--doc-out"] === "string" ? args["--doc-out"] : "docs";
+    const moduleName = typeof args["--doc-module"] === "string" ? args["--doc-module"] : "ROOT";
+    console.log(commitDocSlice(ws, ans, false));
+    const written = renderAntoraDocs(ws, { outDir, moduleName });
+    console.log(`   Antora files updated (${written.length} in ${outDir}/modules/${moduleName}): ${written.join(", ")}`);
     return;
   }
   if (args["--doc-render"]) {
