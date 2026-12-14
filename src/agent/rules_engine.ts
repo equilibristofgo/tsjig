@@ -414,7 +414,7 @@ export function runVerificationLadder(workspaceDir: string): VerificationReport 
   const eslintBin = findLocalOrGlobalBin(absRoot, "eslint");
   if (hasEslintCfg && eslintBin) {
     try {
-      execFileSync(eslintBin, ["."], { cwd: absRoot, stdio: "pipe", timeout: 30000 });
+      execFileSync(eslintBin, ["--quiet", "."], { cwd: absRoot, stdio: "pipe", timeout: 30000 });
       entries.push({ id: "eslint", name: "eslint", status: "passed" });
     } catch (e: unknown) {
       passed = false;
@@ -486,12 +486,17 @@ export function findLocalOrGlobalBin(absRoot: string, binName: string): string |
 export function extractExecErr(e: unknown): string {
   if (e && typeof e === "object") {
     const err = e as { stdout?: Buffer | string; stderr?: Buffer | string; message?: string };
-    const text = String(err.stderr || err.stdout || err.message || "error");
-    const first = text
+    // In Node.js, an empty Buffer is truthy, so convert and trim before falling back.
+    const stderrStr = err.stderr ? String(err.stderr).trim() : "";
+    const stdoutStr = err.stdout ? String(err.stdout).trim() : "";
+    const combined = [stderrStr, stdoutStr].filter(Boolean).join("\n") || String(err.message || "").trim();
+    if (!combined) return "failed";
+    const lines = combined
       .split("\n")
-      .map((l) => l.trim())
-      .find(Boolean);
-    return first ? first.slice(0, 120) : "failed";
+      .map((l) => l.trimEnd())
+      .filter((l) => l.trim().length > 0);
+    const compact = lines.slice(0, 20).join("\n");
+    return compact.length > 1600 ? compact.slice(0, 1600) + "\n... [truncated]" : compact;
   }
   return "failed";
 }

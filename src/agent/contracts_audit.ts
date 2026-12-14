@@ -200,7 +200,8 @@ export function auditContracts(workspaceDir: string): ContractAuditReport {
             const arg0 = n.arguments[0];
             if (ts.isStringLiteral(arg0) || ts.isNoSubstitutionTemplateLiteral(arg0)) {
               const urlPath = arg0.text.split("?")[0];
-              if (urlPath.startsWith("/") && !oapi.content.includes(urlPath)) {
+              const strippedApi = urlPath.startsWith("/api/") ? urlPath.slice(4) : urlPath;
+              if (urlPath.startsWith("/") && !oapi.content.includes(urlPath) && !oapi.content.includes(strippedApi)) {
                 findings.push({
                   category: "openapi",
                   severity: "warning",

@@ -77,7 +77,24 @@ export function scanWorkspaceDocSlices(workspaceDir: string): DocSlice[] {
 
   const rawSlices: DocSlice[] = [];
   for (const [dir, files] of [...dirs.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const s = inspectDirectorySlice(absRoot, dir, files);
+    const relDir = path.relative(absRoot, dir).replace(/\\/g, "/");
+    // Skip E2E/unit test directories and auto-generated OpenAPI client folders from living-docs interviews.
+    if (relDir === "tests" || relDir.startsWith("tests/") || relDir.startsWith("src/api/models") || relDir.startsWith("src/api/services") || relDir.startsWith("src/api/core")) {
+      continue;
+    }
+    const handwrittenFiles = files.filter((fp) => {
+      try {
+        const head = fs.readFileSync(fp, "utf-8").slice(0, 320);
+        if (head.includes("generated using openapi-typescript-codegen") || (head.includes("generated") && head.includes("DO NOT EDIT"))) {
+          return false;
+        }
+      } catch {
+        // keep if unreadable
+      }
+      return true;
+    });
+    if (handwrittenFiles.length === 0) continue;
+    const s = inspectDirectorySlice(absRoot, dir, handwrittenFiles);
     if (s.files.length === 0) continue;
     const rec = state.slices[s.slice_id];
     if (rec) {
