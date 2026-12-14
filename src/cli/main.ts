@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { planImpact } from "../agent/ast_inspector.js";
 import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
+import { analyzeTsCoverage } from "../agent/coverage.js";
 import { renderAntoraDocs } from "../agent/doc_antora.js";
 import { autoDocumentWorkspace } from "../agent/doc_auto.js";
 import { commitDocSlice, DocAnswer, nextDocSlice } from "../agent/doc_interview.js";
@@ -25,6 +26,7 @@ export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string
       { name: "--goal", usage: "Goal string used with --plan or --human" },
       { name: "--human", usage: "Generate .tsjig_human_prompt.md with linked Human Workbench Context (0 tokens)" },
       { name: "--verify", usage: "Run Phase 3 Verification Ladder (tsc, eslint, .tsjig rules + baseline, unit tests)" },
+      { name: "--coverage", usage: "Run Vitest coverage (0 tokens) and report total % plus lowest-covered TS/React files" },
     ],
   },
   {
@@ -148,6 +150,13 @@ async function run() {
   }
   if (args["--verify"]) {
     const rep = runVerificationLadder(ws);
+    console.log(JSON.stringify(rep, null, 2));
+    if (!rep.passed) process.exit(1);
+    return;
+  }
+  if (args["--coverage"]) {
+    const filter = typeof args["--coverage"] === "string" ? args["--coverage"] : "";
+    const rep = analyzeTsCoverage(ws, filter);
     console.log(JSON.stringify(rep, null, 2));
     if (!rep.passed) process.exit(1);
     return;

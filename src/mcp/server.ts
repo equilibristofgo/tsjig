@@ -4,6 +4,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { planImpact } from "../agent/ast_inspector.js";
 import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
+import { analyzeTsCoverage } from "../agent/coverage.js";
 import { commitDocSlice, DocAnswer, nextDocSlice, scanWorkspaceDocSlices } from "../agent/doc_interview.js";
 import { explainHarness } from "../agent/explain.js";
 import { generateHumanBrief } from "../agent/human.js";
@@ -72,6 +73,16 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
       name: "ts_verify",
       description: "[Phase 3: Verification Ladder, 0 Tokens] Runs tsc --noEmit, eslint, .tsjig AST rules + Shrinking Baseline, and unit tests, returning a Guardrail Receipt.",
       inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ts_analyze_coverage",
+      description: "[Coverage Analysis: Read-Only, 0 Tokens] Runs Vitest coverage (json-summary) and returns total coverage percentages plus lowest-covered TS/React files.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          filter: { type: "string", description: "Optional test file or pattern filter." },
+        },
+      },
     },
     {
       name: "ts_human_brief",
@@ -246,6 +257,8 @@ export class TsjigMCPServer {
       }
       case "ts_verify":
         return JSON.stringify(runVerificationLadder(ws), null, 2);
+      case "ts_analyze_coverage":
+        return JSON.stringify(analyzeTsCoverage(ws, String(args.filter || "")), null, 2);
       case "ts_human_brief": {
         const res = generateHumanBrief(ws, String(args.goal || ""));
         return `✅ Wrote ${res.file_path}\n\n${res.markdown}`;

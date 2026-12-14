@@ -214,6 +214,7 @@ export function defaultToolCatalog(): ToolCatalogEntry[] {
     { name: "ts_plan_impact", category: "Core Pipeline", purpose: "Read-only Phase 1: locates candidate React components/hooks/types, referencing files, and topological module DAG at 0 tokens." },
     { name: "ts_ast_skeleton", category: "Core Pipeline", purpose: "Extracts compact exported TypeScript/React AST signatures for a module to save local LLM tokens." },
     { name: "ts_verify", category: "Core Pipeline", purpose: "Runs Phase 3 Verification Ladder (tsc --noEmit, eslint, .tsjig rules + Shrinking Baseline, unit tests) and emits a Guardrail Receipt." },
+    { name: "ts_analyze_coverage", category: "Core Pipeline", purpose: "Runs 0-token Vitest coverage (json-summary) and returns total coverage % plus lowest-covered TS/React files." },
     { name: "ts_human_brief", category: "Core Pipeline", purpose: "Generates .tsjig_human_prompt.md with clickable file:// links to symbols, callers, .tsjig rules, glossary, and test commands." },
     { name: "ts_search_relative_code", category: "Discovery", purpose: "Pure-TS BM25+trigram search across both TS/React AST symbols and verified living docs/glossary." },
     { name: "ts_add_style_rule", category: "Style & Legacy", purpose: "Adds a prescriptive architectural rule with optional Canonical example pointer to .tsjig/rules.json." },
