@@ -4,6 +4,7 @@ import path from "node:path";
 import { planImpact } from "../agent/ast_inspector.js";
 import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
 import { renderAntoraDocs } from "../agent/doc_antora.js";
+import { autoDocumentWorkspace } from "../agent/doc_auto.js";
 import { commitDocSlice, DocAnswer, nextDocSlice } from "../agent/doc_interview.js";
 import { explainHarness } from "../agent/explain.js";
 import { generateHumanBrief } from "../agent/human.js";
@@ -35,6 +36,7 @@ export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string
       { name: "--explain-out", usage: "Write --explain output to file path (e.g. harness.html)" },
       { name: "--doc-next", usage: "Output next missing/stale TS/React module slice + questions as JSON" },
       { name: "--doc-commit", usage: "Validate and commit DocAnswer JSON (or @file.json) and render Antora docs" },
+      { name: "--doc-auto", usage: "Batch-document all missing/stale modules via SLM_ENDPOINT (JSON-constrained) and render Antora docs" },
       { name: "--doc-render", usage: "Regenerate Antora partials, glossary, rules, nav, and index (0 tokens)" },
       { name: "--doc-out", usage: "Output Antora directory relative to workspace (default: docs)" },
       { name: "--doc-module", usage: "Antora module name (default: ROOT; use e.g. tech for existing Antora repos)" },
@@ -161,6 +163,15 @@ async function run() {
   }
   if (args["--mine-conventions"]) {
     console.log(JSON.stringify(mineConventions(ws), null, 2));
+    return;
+  }
+  if (args["--doc-auto"]) {
+    const outDir = typeof args["--doc-out"] === "string" ? args["--doc-out"] : "docs";
+    const moduleName = typeof args["--doc-module"] === "string" ? args["--doc-module"] : "ROOT";
+    const summary = await autoDocumentWorkspace(ws, { outDir, moduleName });
+    console.log(
+      `✅ [DOC-AUTO] Documented ${summary.documentedCount}/${summary.totalSlices} module(s) in ${(summary.elapsedMs / 1000).toFixed(1)}s and rendered ${summary.renderedFiles.length} Antora file(s) in ${outDir}/modules/${moduleName}`
+    );
     return;
   }
   if (args["--doc-next"]) {
