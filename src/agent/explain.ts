@@ -221,6 +221,7 @@ export function defaultToolCatalog(): ToolCatalogEntry[] {
     { name: "ts_mine_conventions", category: "Style & Legacy", purpose: "Mines competing TS/React patterns from AST ('Git proposes, the human decides') and proposes .tsjig rules." },
     { name: "ts_doc_next_slice", category: "Living Docs", purpose: "Deterministically inspects TS/React AST (0 tokens) and returns the next missing/stale module slice with traits and targeted questions." },
     { name: "ts_doc_commit_slice", category: "Living Docs", purpose: "Validates a living-doc answer against the live TS AST (dead-symbol check), updates .tsjig/doc_state.json, and renders Antora docs." },
+    { name: "ts_doc_auto", category: "Living Docs", purpose: "Batch-documents all missing/stale TS/React modules via local SLM_ENDPOINT (JSON-constrained + dead-symbol self-heal) and renders Antora docs." },
     { name: "ts_audit_contracts", category: "Contracts & Security", purpose: "Audits OpenAPI route drift, AsyncAPI/MQTT topic drift, hardcoded secrets, React XSS sinks, and JS bundle budgets at 0 tokens." },
     { name: "ts_generate_contracts", category: "Contracts & Security", purpose: "Runs OpenAPI/Zod codegen (npm run generate-api) at 0 tokens and optionally installs noDirectFetchOutsideApi rules." },
     { name: "ts_prepare_pr", category: "Delivery", purpose: "Verifies tsc, unit tests, secret scan, and living-docs freshness to draft an evidence-backed PR with mandatory human sign-off." },

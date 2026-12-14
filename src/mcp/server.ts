@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import readline from "node:readline";
 import { planImpact } from "../agent/ast_inspector.js";
 import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
@@ -139,6 +141,17 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
       },
     },
     {
+      name: "ts_doc_auto",
+      description: "[Living Docs Batch Generator] Automatically documents all missing/stale TS/React modules via local SLM_ENDPOINT (JSON-constrained + dead-symbol self-heal) and renders Antora docs in one call.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          out_dir: { type: "string", description: "Antora output directory relative to workspace (default: 'docs')." },
+          module_name: { type: "string", description: "Antora module name (default: 'ROOT'; e.g. 'tech-frontend')." },
+        },
+      },
+    },
+    {
       name: "ts_audit_contracts",
       description: "[Contracts, Security & Bundle Audit: 0 Tokens] Audits OpenAPI route drift, AsyncAPI/MQTT topic drift, secrets, React XSS sinks, and JS bundle size.",
       inputSchema: { type: "object", properties: {} },
@@ -264,6 +277,17 @@ export class TsjigMCPServer {
         const ans = JSON.parse(String(args.answer_json || "{}")) as DocAnswer;
         const render = args.render_antora === undefined ? true : Boolean(args.render_antora);
         return commitDocSlice(ws, ans, render);
+      }
+      case "ts_doc_auto": {
+        const outDir = String(args.out_dir || "docs");
+        const moduleName = String(args.module_name || "ROOT");
+        const cliEntry = path.resolve(__dirname, "../cli/main.js");
+        const out = execFileSync(
+          process.execPath,
+          [cliEntry, "--doc-auto", "--workspace", ws, "--doc-out", outDir, "--doc-module", moduleName],
+          { encoding: "utf-8", timeout: 300_000, env: process.env }
+        );
+        return out.trim();
       }
       case "ts_audit_contracts":
         return JSON.stringify(auditContracts(ws), null, 2);
