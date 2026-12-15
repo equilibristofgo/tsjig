@@ -3,6 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { DocSlice } from "./ast_inspector.js";
 import { DocSliceRecord, DocState, loadDocState, scanWorkspaceDocSlices, validateDocAnswer } from "./doc_interview.js";
+import {
+  analyzeReactMap,
+  ReactMapComponent,
+  ReactMapComponentDetail,
+  ReactMapJSXNode,
+  ReactMapPage,
+  ReactMapReport,
+} from "./react_map.js";
 import { loadWorkspaceRules, StyleRuleSpec } from "./rules_engine.js";
 
 export interface AntoraRenderOptions {
@@ -76,13 +84,467 @@ function resolveGitSourceContext(absWorkspace: string): GitSourceContext {
 
 function formatSourceLink(relDir: string, file: string, line: number, gitSrc: GitSourceContext): string {
   const label = `${file}:${line}`;
-  if (!gitSrc.blobBaseURL) return `\`${label}\``;
+  const url = sourceURL(relDir, file, line, gitSrc);
+  return url ? `${url}[\`${label}\`,window=_blank]` : `\`${label}\``;
+}
+
+function sourceURL(relDir: string, file: string, line: number, gitSrc: GitSourceContext): string {
+  if (!gitSrc.blobBaseURL) return "";
   const parts = [
     gitSrc.workspaceRel && gitSrc.workspaceRel !== "." ? gitSrc.workspaceRel : "",
     relDir && relDir !== "." ? relDir : "",
     file,
   ].filter(Boolean);
-  return `${gitSrc.blobBaseURL}/${parts.join("/")}#L${line}[\`${label}\`,window=_blank]`;
+  return `${gitSrc.blobBaseURL}/${parts.join("/")}#L${line}`;
+}
+
+function escapeMermaidLabel(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\r?\n/g, " ");
+}
+
+function componentKey(component: ReactMapComponent): string {
+  return `${component.file}#${component.name}`;
+}
+
+function componentSource(component: ReactMapComponent, gitSrc: GitSourceContext): string {
+  return formatSourceLink(".", component.file, component.line, gitSrc);
+}
+
+function componentAnchor(component: ReactMapComponent): string {
+  return `component-${sanitizeSlug(`${component.name}-${component.file}`)}`;
+}
+
+function componentCatalogRef(component: ReactMapComponent): string {
+  return `xref:component-index.adoc#${componentAnchor(component)}[\`${component.name}\`]`;
+}
+
+function routeSource(page: ReactMapPage, gitSrc: GitSourceContext): string {
+  return formatSourceLink(".", page.file, page.route_line, gitSrc);
+}
+
+function renderComponentHTMLDiagram(component: ReactMapComponentDetail): string[] {
+  const lines = [
+    "flowchart TB",
+    `  subgraph component["${escapeMermaidLabel(`${component.name}<br/>${component.file}:${component.line}`)}"]`,
+    "    direction TB",
+  ];
+  let nextId = 0;
+  let remaining = 240;
+  let truncated = component.tree_truncated;
+
+  const renderNode = (node: ReactMapJSXNode, indent: string, parentId?: string): void => {
+    if (node.kind === "fragment") {
+      for (const child of node.children) renderNode(child, indent, parentId);
+      return;
+    }
+    if (remaining <= 0) {
+      truncated = true;
+      return;
+    }
+    remaining--;
+    const id = `element${nextId++}`;
+    const tag = `<${node.name}>${node.kind === "component" ? " [React component]" : ""}`;
+    const attributes = Object.entries(node.attributes)
+      .map(([name, value]) => `${name}=${JSON.stringify(value)}`)
+      .join(" ");
+    lines.push(`${indent}${id}["${escapeMermaidLabel(`${tag}${attributes ? ` ${attributes}` : ""}`)}"]`);
+    if (parentId) lines.push(`${indent}${parentId} --> ${id}`);
+    for (const child of node.children) renderNode(child, indent, id);
+  };
+
+  for (const node of component.jsx_tree) renderNode(node, "      ");
+  if (truncated) lines.push('      omitted["... JSX outline truncated"]');
+  if (nextId === 0 && !truncated) lines.push('      empty["No JSX elements detected"]');
+  lines.push("  end");
+  return lines;
+}
+
+function componentSelectorText(component: ReactMapComponentDetail): string {
+  if (component.selectors.length === 0) return "_none_";
+  return component.selectors
+    .map((selector) => `\`${sanitizeCell(`${selector.attribute}=${JSON.stringify(selector.value)}`)}\``)
+    .join(", ");
+}
+
+function renderComponentIndexPage(
+  title: string,
+  report: ReactMapReport,
+  gitSrc: GitSourceContext,
+): string {
+  const out = [
+    `= ${title} — React Component Index`,
+    ":toc:",
+    "",
+    "Search this page for component names, routes, HTML IDs, `data-testid`, accessible labels, visible JSX text, icon component names, or source comments. Each entry links to its direct parent components, routes, source, and a compact JSX/HTML box diagram.",
+    "",
+    "[NOTE]",
+    "====",
+    "Each component has its own collapsible box diagram, capped at 240 JSX elements. Conditional and repeated branches are shown together as a static approximation; selector values are scanned across the full component.",
+    "Components marked `_unmapped_` have no statically resolved route; they may be unreferenced, dynamically composed, or referenced through an import the analyzer cannot resolve.",
+    "====",
+    "",
+    "== Component Directory",
+    "",
+    '[cols="2,2,1,4", options="header"]',
+    "|===",
+    "| Component | Source | Routes | Selectors",
+    "",
+  ];
+  for (const component of report.component_details) {
+    const routes = component.routes.length > 0
+      ? component.routes.map((route) => `\`${sanitizeCell(route)}\``).join(", ")
+      : "_unmapped_";
+    out.push(
+      `| ${componentCatalogRef(component)} | ${componentSource(component, gitSrc)} | ${routes} | ${componentSelectorText(component)}`,
+    );
+  }
+  out.push("|===", "", "== Component Details", "");
+
+  for (const component of report.component_details) {
+    const childComponents = report.component_edges
+      .filter((edge) => componentKey(edge.parent) === componentKey(component))
+      .map((edge) => edge.child)
+      .sort((a, b) => componentKey(a).localeCompare(componentKey(b)));
+    out.push(
+      `[[${componentAnchor(component)}]]`,
+      "[%collapsible]",
+      `.${component.name} — \`${sanitizeCell(component.file)}:${component.line}\``,
+      "====",
+      `* Source: ${componentSource(component, gitSrc)}`,
+      `* Routes: ${component.routes.length > 0 ? component.routes.map((route) => `\`${sanitizeCell(route)}\``).join(", ") : "_not mapped to a detected route_"}`,
+      `* Used by: ${component.used_by.length > 0 ? component.used_by.map(componentCatalogRef).join(", ") : "_no direct component parents detected_"}`,
+      `* Child components: ${childComponents.length > 0 ? childComponents.map(componentCatalogRef).join(", ") : "_none resolved in the workspace_"}`,
+      `* Search terms: ${component.search_terms.length > 0 ? component.search_terms.map((term) => `\`${sanitizeCell(term)}\``).join(", ") : "_component name and selectors_"}`,
+      "* Selectors:",
+    );
+    if (component.selectors.length === 0) {
+      out.push("** No `id`, `data-testid`, `aria-label`, `title`, `role`, or `name` attributes detected.");
+    } else {
+      for (const selector of component.selectors) {
+        out.push(
+          `** \`${sanitizeCell(`${selector.attribute}=${JSON.stringify(selector.value)}`)}\` — line ${selector.line}`,
+        );
+      }
+    }
+    out.push("", "* JSX/HTML boxes:", "", "[mermaid, opts=inline]", "....");
+    out.push(...renderComponentHTMLDiagram(component));
+    out.push("....", "====", "");
+  }
+  return out.join("\n");
+}
+
+function renderNestedPageDiagram(page: ReactMapPage, report: ReactMapReport): string[] {
+  const pageComponents = [...page.components, ...page.wrappers, page.entry_component];
+  const pageKeys = new Set(pageComponents.map(componentKey));
+  const childrenByParent = new Map<string, ReactMapComponent[]>();
+  for (const edge of report.component_edges) {
+    const parentKey = componentKey(edge.parent);
+    const childKey = componentKey(edge.child);
+    if (!pageKeys.has(parentKey) || !pageKeys.has(childKey)) continue;
+    const children = childrenByParent.get(parentKey) ?? [];
+    children.push(edge.child);
+    childrenByParent.set(parentKey, children);
+  }
+  for (const children of childrenByParent.values()) {
+    children.sort((a, b) => componentKey(a).localeCompare(componentKey(b)));
+  }
+
+  const sharedByKey = new Map(report.shared_components.map((component) => [componentKey(component), component]));
+  let nextId = 0;
+  const renderComponent = (
+    component: ReactMapComponent,
+    indent: string,
+    ancestry: Set<string>,
+    continuation?: (indent: string, ancestry: Set<string>) => string[],
+  ): string[] => {
+    const key = componentKey(component);
+    const id = `box${nextId++}`;
+    const isCycle = ancestry.has(key);
+    const shared = sharedByKey.get(key);
+    const sharedLabel = shared ? ` (shared by ${shared.page_count} routes)` : "";
+    const cycleLabel = isCycle ? " (cycle)" : "";
+    const label = `${escapeMermaidLabel(`${component.name}${sharedLabel}${cycleLabel}`)}<br/>${escapeMermaidLabel(`${component.file}:${component.line}`)}`;
+    const children = isCycle ? [] : childrenByParent.get(key) ?? [];
+    if (children.length === 0 && !continuation) {
+      return [`${indent}${id}["${label}"]`];
+    }
+
+    const nextAncestry = new Set(ancestry);
+    nextAncestry.add(key);
+    const lines = [`${indent}subgraph ${id}["${label}"]`, `${indent}  direction TB`];
+    for (const child of children) {
+      lines.push(...renderComponent(child, `${indent}  `, nextAncestry));
+    }
+    if (continuation) lines.push(...continuation(`${indent}  `, nextAncestry));
+    lines.push(`${indent}end`);
+    return lines;
+  };
+
+  const renderWrappedPage = (index: number, indent: string, ancestry: Set<string>): string[] => {
+    if (index >= page.wrappers.length) {
+      return renderComponent(page.entry_component, indent, ancestry);
+    }
+    return renderComponent(
+      page.wrappers[index],
+      indent,
+      ancestry,
+      (childIndent, childAncestry) => renderWrappedPage(index + 1, childIndent, childAncestry),
+    );
+  };
+
+  const routeLabel = `${escapeMermaidLabel(page.route)}<br/>${escapeMermaidLabel(`${page.file}:${page.route_line}`)}`;
+  return [
+    "flowchart TB",
+    `  subgraph page["${routeLabel}"]`,
+    "    direction TB",
+    ...renderWrappedPage(0, "    ", new Set()),
+    "  end",
+  ];
+}
+
+function renderPageJSXDiagram(page: ReactMapPage, report: ReactMapReport): string[] {
+  const entry = report.component_details.find((component) => componentKey(component) === componentKey(page.entry_component));
+  if (!entry) return ["flowchart TB", `  missing["No JSX detail found for ${escapeMermaidLabel(page.entry_component.name)}"]`];
+
+  const routeLabel = `${escapeMermaidLabel(page.route)}<br/>${escapeMermaidLabel(`${page.file}:${page.route_line}`)}`;
+  const entryLabel = `${escapeMermaidLabel(entry.name)}<br/>${escapeMermaidLabel(`${entry.file}:${entry.line}`)}`;
+  const lines = [
+    "flowchart TB",
+    `  subgraph page["${routeLabel}"]`,
+    "    direction TB",
+    `    subgraph entry["${entryLabel}"]`,
+    "      direction TB",
+  ];
+  let nextId = 0;
+  let remaining = 240;
+  let truncated = entry.tree_truncated;
+
+  const renderNode = (node: ReactMapJSXNode, indent: string, parentId?: string): void => {
+    if (node.kind === "fragment") {
+      for (const child of node.children) renderNode(child, indent, parentId);
+      return;
+    }
+    if (remaining <= 0) {
+      truncated = true;
+      return;
+    }
+    remaining--;
+    const id = `html${nextId++}`;
+    const tag = `<${node.name}>${node.kind === "component" ? " [React component]" : ""}`;
+    const attributes = Object.entries(node.attributes)
+      .map(([name, value]) => `${name}=${JSON.stringify(value)}`)
+      .join(" ");
+    const label = escapeMermaidLabel(`${tag}${attributes ? ` ${attributes}` : ""}`);
+    lines.push(`${indent}${id}["${label}"]`);
+    if (parentId) lines.push(`${indent}${parentId} --> ${id}`);
+    for (const child of node.children) renderNode(child, indent, id);
+  };
+
+  for (const node of entry.jsx_tree) renderNode(node, "      ");
+  if (truncated) lines.push('      omitted["... JSX outline truncated"]');
+  if (nextId === 0 && !truncated) lines.push('      empty["No JSX elements detected"]');
+  lines.push("    end", "  end");
+  return lines;
+}
+
+export function renderReactMapAntoraPage(
+  title: string,
+  report: ReactMapReport,
+  gitSrc: GitSourceContext,
+): string {
+  const out = [
+    `= ${title} — React UI Architecture Map`,
+    ":toc:",
+    "",
+    "Generated from the TypeScript AST by `tsjig`. Solid arrows show route wrappers and JSX component composition; blue boxes are reused across routes. Click a box to open its source location.",
+    "",
+    "== Inventory",
+    "",
+    `[cols="1,1,1", options="header"]`,
+    "|===",
+    "| Files indexed | Components indexed | Routes detected",
+    "",
+    `| ${report.indexed_files} | ${report.indexed_components} | ${report.pages.length}`,
+    "|===",
+    "",
+    "== Application Map",
+    "",
+  ];
+
+  const componentIds = new Map<string, string>();
+  const componentByKey = new Map<string, ReactMapComponent>();
+  const componentId = (component: ReactMapComponent): string => {
+    const key = componentKey(component);
+    const existing = componentIds.get(key);
+    if (existing) return existing;
+    const id = `c${componentIds.size}`;
+    componentIds.set(key, id);
+    componentByKey.set(key, component);
+    return id;
+  };
+  for (const page of report.pages) {
+    for (const component of [...page.components, ...page.wrappers]) componentId(component);
+  }
+
+  const routeIds = report.pages.map((_, index) => `r${index}`);
+  const edges: string[] = [];
+  for (const [index, page] of report.pages.entries()) {
+    const entry = page.entry_component;
+    if (!entry) continue;
+    let parentId = routeIds[index];
+    for (const wrapper of page.wrappers) {
+      const wrapperId = componentId(wrapper);
+      edges.push(`  ${parentId} --> ${wrapperId}`);
+      parentId = wrapperId;
+    }
+    edges.push(`  ${parentId} --> ${componentId(entry)}`);
+  }
+  for (const edge of report.component_edges) {
+    const parentId = componentIds.get(componentKey(edge.parent));
+    const childId = componentIds.get(componentKey(edge.child));
+    if (parentId && childId) edges.push(`  ${parentId} --> ${childId}`);
+  }
+
+  const diagram = ["flowchart LR"];
+  for (const [index, page] of report.pages.entries()) {
+    const label = `${escapeMermaidLabel(page.route)}<br/>${escapeMermaidLabel(`${page.file}:${page.route_line}`)}`;
+    diagram.push(`  ${routeIds[index]}["${label}"]`);
+    const url = sourceURL(".", page.file, page.route_line, gitSrc);
+    if (url) diagram.push(`  click ${routeIds[index]} "${url}" "Open route declaration"`);
+  }
+  for (const [key, id] of componentIds) {
+    const component = componentByKey.get(key)!;
+    const label = `${escapeMermaidLabel(component.name)}<br/>${escapeMermaidLabel(`${component.file}:${component.line}`)}`;
+    diagram.push(`  ${id}["${label}"]`);
+    const url = sourceURL(".", component.file, component.line, gitSrc);
+    if (url) diagram.push(`  click ${id} "${url}" "Open component source"`);
+  }
+  diagram.push(...new Set(edges), "  classDef shared fill:#e6f4ff,stroke:#1677b8,stroke-width:2px");
+  const sharedIds = report.shared_components
+    .map((component) => componentIds.get(componentKey(component)))
+    .filter((id): id is string => Boolean(id));
+  if (sharedIds.length > 0) diagram.push(`  class ${sharedIds.join(",")} shared`);
+  out.push("[mermaid, opts=inline]", "....", ...diagram, "....", "");
+
+  out.push("== Routes and Component Files", "");
+  for (const page of report.pages) {
+    const entry = page.entry_component;
+    out.push(
+      `=== \`${page.route}\``,
+      "",
+      `* Route declaration: ${routeSource(page, gitSrc)}`,
+      `* Entry component: ${entry ? `${componentCatalogRef(entry)} — ${componentSource(entry, gitSrc)}` : `\`${page.component}\``}`,
+    );
+    if (page.wrappers.length > 0) {
+      out.push(`* Application wrappers: ${page.wrappers.map((component) => `${componentCatalogRef(component)} — ${componentSource(component, gitSrc)}`).join(", ")}`);
+    }
+    out.push("* Rendered components:");
+    for (const component of page.components) {
+      out.push(`** ${componentCatalogRef(component)} — ${componentSource(component, gitSrc)}`);
+    }
+    out.push(
+      "",
+      "[%collapsible]",
+      ".Component composition",
+      "====",
+      "[mermaid, opts=inline]",
+      "....",
+      ...renderNestedPageDiagram(page, report),
+      "....",
+      "====",
+      "",
+      "[%collapsible]",
+      ".Entry component JSX/HTML detail",
+      "====",
+      "This view shows up to 240 JSX elements from the entry component; nested React components are boundaries with individual box diagrams in the component index. Conditional and repeated branches are approximate.",
+      "",
+      "[mermaid, opts=inline]",
+      "....",
+      ...renderPageJSXDiagram(page, report),
+      "....",
+      "====",
+    );
+    out.push("");
+  }
+
+  out.push("== Components Shared Across Routes", "");
+  if (report.shared_components.length === 0) {
+    out.push("_No component is statically present in more than one detected route._", "");
+  } else {
+    out.push('[cols="2,1,3", options="header"]', "|===", "| Component and source | Routes | Used on", "");
+    for (const component of report.shared_components) {
+      out.push(
+        `| ${componentCatalogRef(component)} — ${componentSource(component, gitSrc)} | ${component.page_count} | ${component.pages.map((page) => `\`${page}\``).join(", ")}`,
+      );
+    }
+    out.push("|===", "");
+  }
+  if (report.notes.length > 0) {
+    out.push("== Analysis Notes", "", ...report.notes.map((note) => `* ${note}`), "");
+  }
+  return out.join("\n");
+}
+
+export function writeReactMapAntoraDocs(
+  workspaceDir: string,
+  opts: AntoraRenderOptions = {},
+): string[] {
+  const absRoot = path.resolve(workspaceDir);
+  const outDir = opts.outDir?.trim() || "docs";
+  const moduleName = opts.moduleName?.trim() || "ROOT";
+  const report = analyzeReactMap(absRoot);
+  if (report.pages.length === 0) {
+    throw new Error("No React page roots detected; Antora UI map was not written");
+  }
+
+  const modRel = path.posix.join(outDir, "modules", moduleName);
+  const pageRel = path.posix.join(modRel, "pages", "react-ui-map.adoc");
+  const componentIndexRel = path.posix.join(modRel, "pages", "component-index.adoc");
+  const navRel = path.posix.join(modRel, "nav.adoc");
+  const antoraRel = path.posix.join(outDir, "antora.yml");
+  const gitSrc = resolveGitSourceContext(absRoot);
+  const title = path.basename(absRoot);
+  const written: string[] = [];
+  const writeRel = (relPath: string, content: string) => {
+    const fullPath = path.join(absRoot, relPath);
+    fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+    fs.writeFileSync(fullPath, content, "utf-8");
+    written.push(relPath.replace(/\\/g, "/"));
+  };
+
+  writeRel(pageRel, renderReactMapAntoraPage(title, report, gitSrc) + "\n");
+  writeRel(componentIndexRel, renderComponentIndexPage(title, report, gitSrc) + "\n");
+  const navEntry = "* xref:react-ui-map.adoc[React UI Map]";
+  const componentIndexEntry = "* xref:component-index.adoc[React Component Index]";
+  if (fs.existsSync(path.join(absRoot, navRel))) {
+    const nav = fs.readFileSync(path.join(absRoot, navRel), "utf-8");
+    const newEntries = [
+      !nav.includes("xref:react-ui-map.adoc[") ? navEntry : "",
+      !nav.includes("xref:component-index.adoc[") ? componentIndexEntry : "",
+    ].filter(Boolean);
+    if (newEntries.length > 0) {
+      const overview = "* xref:index.adoc[Overview]";
+      const updated = nav.includes(overview)
+        ? nav.replace(overview, `${overview}\n${newEntries.join("\n")}`)
+        : `${nav.trimEnd()}\n${newEntries.join("\n")}\n`;
+      writeRel(navRel, updated);
+    }
+  } else {
+    writeRel(navRel, `* xref:index.adoc[Overview]\n${navEntry}\n${componentIndexEntry}\n`);
+  }
+
+  const navRef = `modules/${moduleName}/nav.adoc`;
+  const antoraAbs = path.join(absRoot, antoraRel);
+  if (!fs.existsSync(antoraAbs)) {
+    const componentName = sanitizeSlug(title);
+    writeRel(antoraRel, `name: ${componentName}\ntitle: ${title}\nversion: 'dev'\nstart_page: ${moduleName}:index.adoc\nnav:\n  - ${navRef}\n`);
+  }
+  return written;
 }
 
 export function renderLLMRepoMap(title: string, slices: DocSlice[], state: DocState, rules: StyleRuleSpec[]): string {
@@ -347,6 +809,7 @@ export function renderAntoraDocs(workspaceDir: string, opts: AntoraRenderOptions
   const state = loadDocState(absRoot);
   const rules = loadWorkspaceRules(absRoot);
   const gitSrc = resolveGitSourceContext(absRoot);
+  const reactMap = analyzeReactMap(absRoot);
   const title = path.basename(absRoot);
   const compName = sanitizeSlug(title);
 
@@ -364,17 +827,11 @@ export function renderAntoraDocs(workspaceDir: string, opts: AntoraRenderOptions
     written.push(relPath.replace(/\\/g, "/"));
   };
 
-  // 1. Non-destructive antora.yml handling (safe for repos like vericool with existing docs/)
+  // Preserve existing Antora component navigation; only bootstrap antora.yml when absent.
   const antoraRel = path.posix.join(outDir, "antora.yml");
   const antoraAbs = path.join(absRoot, antoraRel);
   const navRef = `modules/${moduleName}/nav.adoc`;
-  if (fs.existsSync(antoraAbs)) {
-    const existing = fs.readFileSync(antoraAbs, "utf-8");
-    if (!existing.includes(navRef)) {
-      const updated = existing.trimEnd() + "\n" + (existing.includes("nav:") ? `  - ${navRef}\n` : `nav:\n  - ${navRef}\n`);
-      writeRel(antoraRel, updated);
-    }
-  } else {
+  if (!fs.existsSync(antoraAbs)) {
     writeRel(
       antoraRel,
       `name: ${compName}\ntitle: ${title}\nversion: 'dev'\nstart_page: ${moduleName}:index.adoc\nnav:\n  - ${navRef}\n`,
@@ -409,10 +866,23 @@ export function renderAntoraDocs(workspaceDir: string, opts: AntoraRenderOptions
     writeRel(path.posix.join(modRel, "pages", "rules.adoc"), renderRulesPage(title, rules));
   }
   writeRel(path.posix.join(modRel, "pages", "evidence.adoc"), renderEvidencePage(absRoot, title, slices, state));
+  if (reactMap.pages.length > 0) {
+    writeRel(
+      path.posix.join(modRel, "pages", "react-ui-map.adoc"),
+      renderReactMapAntoraPage(title, reactMap, gitSrc) + "\n",
+    );
+    writeRel(
+      path.posix.join(modRel, "pages", "component-index.adoc"),
+      renderComponentIndexPage(title, reactMap, gitSrc) + "\n",
+    );
+  }
   writeRel(".tsjig/repo-map.md", renderLLMRepoMap(title, slices, state, rules));
 
   // 4. nav.adoc
   const navLines = ["* xref:index.adoc[Overview]", ...navEntries, "* xref:glossary.adoc[Domain & UI Glossary]"];
+  if (reactMap.pages.length > 0) {
+    navLines.push("* xref:react-ui-map.adoc[React UI Map]", "* xref:component-index.adoc[React Component Index]");
+  }
   if (rules.length > 0) navLines.push("* xref:rules.adoc[Architecture Rules (ADRs)]");
   navLines.push("* xref:evidence.adoc[Verification & Evidence]");
   writeRel(path.posix.join(modRel, "nav.adoc"), navLines.join("\n") + "\n");
@@ -457,6 +927,14 @@ export function renderAntoraDocs(workspaceDir: string, opts: AntoraRenderOptions
         idx.push(`. xref:${slug}.adoc[\`${s.rel_dir}\`] → depends on ${links}`);
       }
     }
+  }
+  if (reactMap.pages.length > 0) {
+    idx.push(
+      "",
+      "== React UI Architecture",
+      "",
+      "xref:react-ui-map.adoc[Open the route and component map] and xref:component-index.adoc[Browse component structure and selectors].",
+    );
   }
   writeRel(path.posix.join(modRel, "pages", "index.adoc"), idx.join("\n") + "\n");
 

@@ -4,12 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { auditContracts, generateContracts } from "../src/agent/contracts_audit.js";
-import { renderAntoraDocs } from "../src/agent/doc_antora.js";
+import { renderAntoraDocs, writeReactMapAntoraDocs } from "../src/agent/doc_antora.js";
 import { commitDocSlice, nextDocSlice } from "../src/agent/doc_interview.js";
 import { defaultGuardrailRegistry, defaultToolCatalog, defaultWorkflowPlaybooks } from "../src/agent/explain.js";
 import { generateHumanBrief } from "../src/agent/human.js";
 import { initWorkspace } from "../src/agent/init_workspace.js";
 import { prepareVerifiedPR } from "../src/agent/pr_prep.js";
+import { analyzeReactMap, renderReactMapMarkdown, searchReactUI } from "../src/agent/react_map.js";
 import { searchRelativeCode } from "../src/agent/relative_search.js";
 import { applyShrinkingBaseline, evaluateWorkspaceRules, mineConventions, snapshotBaseline } from "../src/agent/rules_engine.js";
 import { CLI_FLAG_GROUPS, formatCLIUsage } from "../src/cli/main.js";
@@ -123,10 +124,161 @@ export function useOrder(id: string): Promise<Order> {
   // 6. Non-destructive Antora module (--doc-module=tech) preserves ROOT/pages/index.adoc
   const rootIdx = path.join(dir, "docs", "modules", "ROOT", "pages", "index.adoc");
   fs.writeFileSync(rootIdx, "= Handcrafted Product Docs\n\nKeep me intact!\n");
+  const antoraYml = path.join(dir, "docs", "antora.yml");
+  const existingAntora = fs.readFileSync(antoraYml, "utf-8");
+  assert.ok(existingAntora.includes("modules/ROOT/nav.adoc"));
   renderAntoraDocs(dir, { outDir: "docs", moduleName: "tech" });
   assert.equal(fs.readFileSync(rootIdx, "utf-8"), "= Handcrafted Product Docs\n\nKeep me intact!\n");
-  assert.ok(fs.readFileSync(path.join(dir, "docs", "antora.yml"), "utf-8").includes("modules/tech/nav.adoc"));
+  assert.equal(fs.readFileSync(antoraYml, "utf-8"), existingAntora);
   assert.ok(fs.existsSync(path.join(dir, "docs", "modules", "tech", "pages", "glossary.adoc")));
+});
+
+test("React UI Map resolves file routes, React Router entries, barrels, and shared components", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsjig-react-map-"));
+  fs.mkdirSync(path.join(dir, "src", "app", "one"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "app", "two"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "components"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "views"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ dependencies: { next: "15.0.0" } }));
+  fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({ files: [], references: [{ path: "./tsconfig.app.json" }] }));
+  fs.writeFileSync(
+    path.join(dir, "tsconfig.app.json"),
+    JSON.stringify({
+      compilerOptions: { jsx: "preserve", moduleResolution: "bundler", paths: { "@/*": ["src/*"] } },
+      include: ["src"],
+    }),
+  );
+  fs.writeFileSync(
+    path.join(dir, "src", "components", "SharedNav.tsx"),
+    'import MenuControl from "@/components/MenuControl"; export const SharedNav = ({ active }: { active: string }) => <nav id="primary-nav" data-testid="shared-nav" aria-label="Primary navigation">{/* Botón menú hamburguesa flotante */}<Menu className="menu-icon" /><button id={`menu-${active}`} title="Open menu" /><MenuControl /></nav>;\n',
+  );
+  fs.writeFileSync(path.join(dir, "src", "components", "MenuControl.tsx"), 'export default function MenuControl() { return <button id="shared-menu" />; }\n');
+  fs.writeFileSync(path.join(dir, "src", "components", "AppShell.tsx"), 'import { SharedNav } from "./SharedNav"; export const AppShell = () => <header><SharedNav /></header>;\n');
+  fs.writeFileSync(path.join(dir, "src", "components", "index.ts"), 'export { SharedNav } from "./SharedNav"; export { AppShell } from "./AppShell";\n');
+  const repeatedElements = Array.from({ length: 125 }, (_, index) => `<span data-testid="item-${index}" />`).join("");
+  fs.writeFileSync(
+    path.join(dir, "src", "app", "one", "page.tsx"),
+    `import { AppShell } from "@/components"; export default function OnePage() { return <main id="route-main"><AppShell />${repeatedElements}</main>; }\n`,
+  );
+  fs.writeFileSync(
+    path.join(dir, "src", "app", "two", "page.tsx"),
+    'import { AppShell } from "@/components"; export default function TwoPage() { return <AppShell />; }\n',
+  );
+  fs.writeFileSync(
+    path.join(dir, "src", "views", "Settings.tsx"),
+    'import { AppShell } from "../components"; export function SettingsPage() { return <AppShell />; }\n',
+  );
+  fs.writeFileSync(
+    path.join(dir, "src", "router.tsx"),
+    'import { Route } from "react-router"; import { SettingsPage } from "./views/Settings"; import { AuthProvider } from "./views/AuthProvider"; export const Routes = () => <AuthProvider><Route path="/settings" element={<SettingsPage />} /></AuthProvider>;\n',
+  );
+  fs.writeFileSync(
+    path.join(dir, "src", "views", "AuthProvider.tsx"),
+    "export function AuthProvider({ children }: { children: unknown }) { return <>{children}</>; }\n",
+  );
+
+  const report = analyzeReactMap(dir);
+  assert.deepEqual(report.pages.map((page) => page.route), ["/one", "/settings", "/two"]);
+  assert.deepEqual(report.pages.find((page) => page.route === "/settings")?.wrappers.map((wrapper) => wrapper.name), ["AuthProvider"]);
+  const sharedNav = report.shared_components.find((component) => component.name === "SharedNav");
+  assert.ok(sharedNav);
+  assert.equal(sharedNav.page_count, 3);
+  assert.equal(report.shared_components.find((component) => component.name === "AppShell")?.page_count, 3);
+  assert.ok(report.component_edges.some((edge) => edge.parent.name === "AppShell" && edge.child.name === "SharedNav"));
+  assert.ok(report.component_edges.some((edge) => edge.parent.name === "SharedNav" && edge.child.name === "MenuControl"));
+  assert.equal(report.component_details.find((component) => component.name === "MenuControl")?.routes.length, 3);
+  assert.match(renderReactMapMarkdown(report), /SharedNav.*used by: `AppShell`/);
+  assert.match(renderReactMapMarkdown(report), /Botón menú hamburguesa flotante/);
+  const sharedNavDetail = report.component_details.find((component) => component.name === "SharedNav");
+  assert.ok(sharedNavDetail);
+  assert.deepEqual(sharedNavDetail.routes, ["/one", "/settings", "/two"]);
+  assert.ok(sharedNavDetail.selectors.some((selector) => selector.attribute === "id" && selector.value === "primary-nav"));
+  assert.ok(sharedNavDetail.selectors.some((selector) => selector.attribute === "data-testid" && selector.value === "shared-nav"));
+  assert.ok(sharedNavDetail.selectors.some((selector) => selector.attribute === "id" && selector.value.includes("active")));
+  assert.equal(sharedNavDetail.jsx_tree[0]?.name, "nav");
+  assert.equal(sharedNavDetail.jsx_tree[0]?.children[0]?.name, "Menu");
+  assert.equal(sharedNavDetail.jsx_tree[0]?.children[1]?.name, "button");
+  assert.ok(sharedNavDetail.search_terms.includes("Botón menú hamburguesa flotante"));
+  assert.ok(sharedNavDetail.search_terms.includes("Menu"));
+  assert.deepEqual(sharedNavDetail.used_by.map((parent) => parent.name), ["AppShell"]);
+  const uiSearch = searchReactUI(dir, "menú hamburguesa", 5);
+  const uiMatch = uiSearch.matches.find((match) => match.component.name === "SharedNav");
+  assert.ok(uiMatch);
+  assert.deepEqual(uiMatch.routes, ["/one", "/settings", "/two"]);
+  assert.ok(uiMatch.matched_terms.includes("menu"));
+  assert.ok(uiMatch.matched_terms.includes("hamburguesa"));
+  assert.ok(uiMatch.neighbors.some((neighbor) => neighbor.relation === "used_by" && neighbor.component.name === "AppShell"));
+  assert.ok(uiMatch.neighbors.some((neighbor) => neighbor.relation === "contains" && neighbor.component.name === "MenuControl"));
+  assert.match(uiSearch.summary, /direct parent\/child components/);
+  const crossLanguageSearch = searchReactUI(dir, "hamburger menu", 5);
+  assert.ok(crossLanguageSearch.matches.some((match) => match.component.name === "SharedNav"));
+
+  const curatedAntora = [
+    "name: example-docs",
+    "title: Example docs",
+    "version: '1.0'",
+    "start_page: ROOT:index.adoc",
+    "nav:",
+    "  - modules/ROOT/nav.adoc",
+    "  - modules/tech-frontend/nav-reference.adoc",
+    "",
+  ].join("\n");
+  fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "docs", "antora.yml"), curatedAntora);
+  renderAntoraDocs(dir, { outDir: "docs", moduleName: "tech-frontend" });
+  assert.equal(fs.readFileSync(path.join(dir, "docs", "antora.yml"), "utf-8"), curatedAntora);
+  const mapPage = fs.readFileSync(path.join(dir, "docs", "modules", "tech-frontend", "pages", "react-ui-map.adoc"), "utf-8");
+  assert.match(mapPage, /\[mermaid, opts=inline\]/);
+  assert.match(mapPage, /src\/components\/SharedNav\.tsx/);
+  assert.match(mapPage, /AuthProvider/);
+  assert.match(mapPage, /classDef shared/);
+  assert.match(mapPage, /c\d+ --> c\d+/);
+  assert.equal([...mapPage.matchAll(/\[%collapsible\]/g)].length, report.pages.length * 2);
+  assert.match(mapPage, /subgraph box\d+\["AppShell.*<br\/>src\/components\/AppShell\.tsx:/);
+  assert.match(mapPage, /SharedNav<br\/>src\/components\/SharedNav\.tsx:/);
+  assert.match(mapPage, /\.Entry component JSX\/HTML detail/);
+  assert.match(mapPage, /&lt;main&gt; id=&quot;route-main&quot;/);
+  assert.match(mapPage, /&lt;AppShell&gt; \[React component\]/);
+  assert.match(mapPage, /html126\["&lt;span&gt; data-testid=&quot;item-124&quot;/);
+  assert.match(mapPage, /xref:component-index\.adoc#component-sharednav-src-components-sharednav-tsx/);
+  const componentIndex = fs.readFileSync(path.join(dir, "docs", "modules", "tech-frontend", "pages", "component-index.adoc"), "utf-8");
+  assert.match(componentIndex, /primary-nav/);
+  assert.match(componentIndex, /source comments/);
+  assert.match(componentIndex, /data-testid="shared-nav"/);
+  assert.match(componentIndex, /Primary navigation/);
+  assert.match(componentIndex, /menu-\$\{active\}/);
+  assert.match(componentIndex, /&lt;nav&gt;/);
+  assert.match(componentIndex, /&lt;button&gt;/);
+  assert.match(componentIndex, /Child components: .*component-menucontrol-src-components-menucontrol-tsx/);
+  assert.match(componentIndex, /Search terms: .*Botón menú hamburguesa flotante.*Menu/);
+  assert.match(componentIndex, /Used by: .*component-appshell-src-components-appshell-tsx/);
+  assert.equal([...componentIndex.matchAll(/\[%collapsible\]/g)].length, report.component_details.length);
+  assert.equal([...componentIndex.matchAll(/\[mermaid, opts=inline\]/g)].length, report.component_details.length);
+  const nav = fs.readFileSync(path.join(dir, "docs", "modules", "tech-frontend", "nav.adoc"), "utf-8");
+  assert.match(nav, /xref:react-ui-map\.adoc\[React UI Map\]/);
+  assert.match(nav, /xref:component-index\.adoc\[React Component Index\]/);
+
+  const targeted = writeReactMapAntoraDocs(dir, { outDir: "docs", moduleName: "tech-frontend" });
+  assert.equal(fs.readFileSync(path.join(dir, "docs", "antora.yml"), "utf-8"), curatedAntora);
+  assert.deepEqual(targeted, [
+    "docs/modules/tech-frontend/pages/react-ui-map.adoc",
+    "docs/modules/tech-frontend/pages/component-index.adoc",
+  ]);
+});
+
+test("React UI Map does not mistake Vite src/pages modules for file-based routes", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsjig-vite-map-"));
+  fs.mkdirSync(path.join(dir, "src", "pages"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ dependencies: { react: "19.0.0" } }));
+  fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { jsx: "preserve", moduleResolution: "bundler" } }));
+  fs.writeFileSync(path.join(dir, "src", "pages", "Settings.tsx"), "export function SettingsPage() { return <main />; }\n");
+  fs.writeFileSync(
+    path.join(dir, "src", "router.tsx"),
+    'import { Route } from "react-router-dom"; import { SettingsPage } from "./pages/Settings"; export const Routes = () => <Route path="/settings" element={<SettingsPage />} />;\n',
+  );
+
+  const report = analyzeReactMap(dir);
+  assert.deepEqual(report.pages.map((page) => page.route), ["/settings"]);
 });
 
 test("Contracts Audit (OpenAPI + AsyncAPI MQTT + Secrets + XSS), Shrinking Baseline, Init & PR Gate", () => {

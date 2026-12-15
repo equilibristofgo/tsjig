@@ -5,6 +5,8 @@ Sibling project of [`gojig`](../gojig), bringing the exact same **neuro-symbolic
 ## Core Capabilities (0 LLM Tokens)
 
 - **TypeScript Compiler API AST Inspector & Module DAG**: parses `.ts`/`.tsx` modules without fragile regexes, classifies React components, custom `use*` hooks, Zod schemas, interfaces/types, routes, direct `fetch()` calls, MQTT channels, `any` escape hatches, XSS sinks, JSDoc coverage, and test gaps in topological leaf→root order.
+- **React UI Map & Search (`--react-map` / `ts_react_map`, `--react-search` / `ts_search_react_ui`)**: maps detected Next.js file-based pages and React Router `<Route>` entries to their rendered component trees, then highlights components reused across pages. Search a UI concept in natural language to rank components by visible JSX text, source comments, selectors, component names, and routes; each match includes its routes and direct parent/child components so placement can be traced recursively. The map/index also records IDs, `data-testid` values, and accessible labels. It supports Next.js `app/` and `pages/` conventions plus `*Page`/`*Screen` fallbacks; dynamic runtime composition is reported as a static-analysis limitation.
+- **Antora React Map (`--react-map-antora` / `ts_react_map_antora`)**: adds a Mermaid overview, collapsible per-route component boxes, and a searchable component index with JSX/HTML outlines, selectors, direct usages, and search terms. Search the index for a UI label, icon component, or source comment to find the component and the routes where it appears, without regenerating the rest of an existing Antora component's documentation. Both Antora generators preserve an existing `antora.yml` (including curated `nav:` or `nav-reference` groupings), create it only when absent, and continue updating the module's own `nav.adoc`. `--doc-render` also includes both React pages automatically.
 - **Architectural Rules + *Shrinking Baseline* + Convention Mining**:
   - `.tsjig/rules.json` prescriptive walls (`noDirectFetchOutsideApi`, `noAnyType`, `noDangerouslySetInnerHTML`, `noConsoleLogInProd`) with `Canonical example:` pointers.
   - `.tsjig/baseline.json` line-shift-resilient freezing of legacy debt that shrinks automatically as files are cleaned (`--baseline-snapshot`).
@@ -27,5 +29,8 @@ npm install && npm test
 node dist/src/cli/main.js --init --workspace /path/to/frontend
 node dist/src/cli/main.js --explain --explain-format=html --explain-out=harness.html --workspace /path/to/frontend
 node dist/src/cli/main.js --audit --workspace /path/to/frontend
+node dist/src/cli/main.js --react-map --workspace /path/to/frontend
+node dist/src/cli/main.js --react-search "menú hamburguesa" --workspace /path/to/frontend
+node dist/src/cli/main.js --react-map-antora --workspace /path/to/frontend --doc-out ../docs --doc-module tech-frontend
 node dist/src/cli/main.js --doc-render --doc-module=tech --workspace /path/to/frontend
 ```

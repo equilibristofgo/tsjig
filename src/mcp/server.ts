@@ -6,10 +6,12 @@ import { planImpact } from "../agent/ast_inspector.js";
 import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
 import { analyzeTsCoverage } from "../agent/coverage.js";
 import { commitDocSlice, DocAnswer, nextDocSlice, scanWorkspaceDocSlices } from "../agent/doc_interview.js";
+import { writeReactMapAntoraDocs } from "../agent/doc_antora.js";
 import { explainHarness } from "../agent/explain.js";
 import { generateHumanBrief } from "../agent/human.js";
 import { initWorkspace } from "../agent/init_workspace.js";
 import { prepareVerifiedPR } from "../agent/pr_prep.js";
+import { analyzeReactMap, renderReactMapMarkdown, searchReactUI } from "../agent/react_map.js";
 import { searchRelativeCode } from "../agent/relative_search.js";
 import { addStyleRule, mineConventions, runVerificationLadder, snapshotBaseline } from "../agent/rules_engine.js";
 
@@ -58,6 +60,34 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
         type: "object",
         properties: { goal: { type: "string", description: "Feature or refactor goal" } },
         required: ["goal"],
+      },
+    },
+    {
+      name: "ts_react_map",
+      description: "[React UI Map: Read-Only, 0 Tokens] Maps pages to components and includes direct parents, routes, selectors, JSX outlines, and searchable UI text/comments/component names.",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ts_search_react_ui",
+      description: "[React UI Discovery: Read-Only, 0 Tokens] Searches UI concepts in component names, JSX text, comments, selectors, and routes, then returns matched components with direct parent/child components and routes for recursive placement discovery.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "UI concept, label, selector, icon name, or component name (e.g. 'menú hamburguesa')." },
+          limit: { type: "number", description: "Maximum number of ranked component matches (default: 5)." },
+        },
+        required: ["query"],
+      },
+    },
+    {
+      name: "ts_react_map_antora",
+      description: "[React UI Map → Antora] Writes the route/component map, searchable component index, and module nav.adoc. Preserves an existing antora.yml (creates one only if absent).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          out_dir: { type: "string", description: "Antora output directory relative to the workspace (default: docs)." },
+          module_name: { type: "string", description: "Antora module name (default: ROOT)." },
+        },
       },
     },
     {
@@ -248,6 +278,23 @@ export class TsjigMCPServer {
         return JSON.stringify(initWorkspace(ws), null, 2);
       case "ts_plan_impact":
         return JSON.stringify(planImpact(ws, String(args.goal || "")), null, 2);
+      case "ts_react_map":
+        return renderReactMapMarkdown(analyzeReactMap(ws));
+      case "ts_search_react_ui":
+        return JSON.stringify(
+          searchReactUI(ws, String(args.query || ""), Number(args.limit || 5)),
+          null,
+          2,
+        );
+      case "ts_react_map_antora":
+        return JSON.stringify(
+          writeReactMapAntoraDocs(ws, {
+            outDir: String(args.out_dir || "docs"),
+            moduleName: String(args.module_name || "ROOT"),
+          }),
+          null,
+          2,
+        );
       case "ts_ast_skeleton": {
         const sid = String(args.slice_id || "");
         const slices = scanWorkspaceDocSlices(ws);

@@ -4,13 +4,14 @@ import path from "node:path";
 import { planImpact } from "../agent/ast_inspector.js";
 import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
 import { analyzeTsCoverage } from "../agent/coverage.js";
-import { renderAntoraDocs } from "../agent/doc_antora.js";
+import { renderAntoraDocs, writeReactMapAntoraDocs } from "../agent/doc_antora.js";
 import { autoDocumentWorkspace } from "../agent/doc_auto.js";
 import { commitDocSlice, DocAnswer, nextDocSlice } from "../agent/doc_interview.js";
 import { explainHarness } from "../agent/explain.js";
 import { generateHumanBrief } from "../agent/human.js";
 import { initWorkspace } from "../agent/init_workspace.js";
 import { prepareVerifiedPR } from "../agent/pr_prep.js";
+import { analyzeReactMap, renderReactMapMarkdown, searchReactUI, writeReactMap } from "../agent/react_map.js";
 import { searchRelativeCode } from "../agent/relative_search.js";
 import { mineConventions, runVerificationLadder, snapshotBaseline } from "../agent/rules_engine.js";
 import { TsjigMCPServer } from "../mcp/server.js";
@@ -24,6 +25,10 @@ export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string
       { name: "--init", usage: "Bootstrap tsjig non-destructively (.roo/mcp.json + .tsjig/repo-map.md)" },
       { name: "--plan", usage: "Phase 1 read-only impact plan (pair with --goal)" },
       { name: "--goal", usage: "Goal string used with --plan or --human" },
+      { name: "--react-map", usage: "Generate a compact page-to-component usage map" },
+      { name: "--react-map-out", usage: "Write --react-map Markdown to a file path" },
+      { name: "--react-search", usage: "Search UI concepts and show matching components, routes, and adjacent components" },
+      { name: "--react-search-limit", usage: "Maximum UI component search results (default: 5)" },
       { name: "--human", usage: "Generate .tsjig_human_prompt.md with linked Human Workbench Context (0 tokens)" },
       { name: "--verify", usage: "Run Phase 3 Verification Ladder (tsc, eslint, .tsjig rules + baseline, unit tests)" },
       { name: "--coverage", usage: "Run Vitest coverage (0 tokens) and report total % plus lowest-covered TS/React files" },
@@ -40,6 +45,7 @@ export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string
       { name: "--doc-commit", usage: "Validate and commit DocAnswer JSON (or @file.json) and render Antora docs" },
       { name: "--doc-auto", usage: "Batch-document all missing/stale modules via SLM_ENDPOINT (JSON-constrained) and render Antora docs" },
       { name: "--doc-render", usage: "Regenerate Antora partials, glossary, rules, nav, and index (0 tokens)" },
+      { name: "--react-map-antora", usage: "Write the React map and module nav; preserve an existing antora.yml" },
       { name: "--doc-out", usage: "Output Antora directory relative to workspace (default: docs)" },
       { name: "--doc-module", usage: "Antora module name (default: ROOT; use e.g. tech for existing Antora repos)" },
     ],
@@ -142,6 +148,22 @@ async function run() {
     console.log(JSON.stringify(planImpact(ws, goal), null, 2));
     return;
   }
+  if (args["--react-map"]) {
+    if (typeof args["--react-map-out"] === "string") {
+      const outPath = writeReactMap(ws, args["--react-map-out"]);
+      console.log(`✅ Wrote React UI map to ${path.relative(ws, outPath) || path.basename(outPath)}`);
+    } else {
+      console.log(renderReactMapMarkdown(analyzeReactMap(ws)));
+    }
+    return;
+  }
+  if (typeof args["--react-search"] === "string") {
+    const limit = typeof args["--react-search-limit"] === "string"
+      ? Number(args["--react-search-limit"])
+      : 5;
+    console.log(JSON.stringify(searchReactUI(ws, args["--react-search"], limit), null, 2));
+    return;
+  }
   if (args["--human"]) {
     const goal = typeof args["--goal"] === "string" ? args["--goal"] : "Implement requested UI change";
     const res = generateHumanBrief(ws, goal);
@@ -203,6 +225,13 @@ async function run() {
     const moduleName = typeof args["--doc-module"] === "string" ? args["--doc-module"] : "ROOT";
     const written = renderAntoraDocs(ws, { outDir, moduleName });
     console.log(`✅ Rendered ${written.length} Antora file(s) in ${outDir}/modules/${moduleName}: ${written.join(", ")}`);
+    return;
+  }
+  if (args["--react-map-antora"]) {
+    const outDir = typeof args["--doc-out"] === "string" ? args["--doc-out"] : "docs";
+    const moduleName = typeof args["--doc-module"] === "string" ? args["--doc-module"] : "ROOT";
+    const written = writeReactMapAntoraDocs(ws, { outDir, moduleName });
+    console.log(`✅ Wrote React UI map and component index to Antora (${written.join(", ")})`);
     return;
   }
   if (args["--audit"]) {
