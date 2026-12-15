@@ -11,10 +11,10 @@ import { explainHarness } from "../agent/explain.js";
 import { generateHumanBrief } from "../agent/human.js";
 import { initWorkspace } from "../agent/init_workspace.js";
 import { prepareVerifiedPR } from "../agent/pr_prep.js";
-import { analyzeReactMap, renderReactMapMarkdown, searchReactUI, writeReactMap } from "../agent/react_map.js";
+import { analyzeReactMap, applyReactUIInsertion, renderReactMapMarkdown, searchReactUI, writeReactMap } from "../agent/react_map.js";
 import { searchRelativeCode } from "../agent/relative_search.js";
 import { mineConventions, runVerificationLadder, snapshotBaseline } from "../agent/rules_engine.js";
-import { TsjigMCPServer } from "../mcp/server.js";
+import { getMCPToolDefinitions, TsjigMCPServer } from "../mcp/server.js";
 
 export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string; usage: string }> }> = [
   {
@@ -22,11 +22,17 @@ export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string
     flags: [
       { name: "--workspace", usage: "Path to target TypeScript/React workspace (default: cwd)" },
       { name: "--serve-mcp", usage: "Run tsjig as a JSON-RPC 2.0 MCP stdio server" },
+      { name: "--mcp-phase", usage: "Initial MCP tool phase: design | build | delivery | all (default: all)" },
+      { name: "--list-tools", usage: "List all MCP tools exposed by tsjig and their count (JSON)" },
       { name: "--init", usage: "Bootstrap tsjig non-destructively (.roo/mcp.json + .tsjig/repo-map.md)" },
       { name: "--plan", usage: "Phase 1 read-only impact plan (pair with --goal)" },
       { name: "--goal", usage: "Goal string used with --plan or --human" },
       { name: "--react-map", usage: "Generate a compact page-to-component usage map" },
       { name: "--react-map-out", usage: "Write --react-map Markdown to a file path" },
+      { name: "--apply-react-ui-insertion", usage: "Insert --snippet into --target-component at its JSX-AST insertion point (requires --query, --snippet)" },
+      { name: "--target-component", usage: "Target React component name or file path for --apply-react-ui-insertion" },
+      { name: "--query", usage: "UI pattern search query for --apply-react-ui-insertion" },
+      { name: "--snippet", usage: "JSX snippet to insert for --apply-react-ui-insertion" },
       { name: "--react-search", usage: "Search UI concepts and show matching components, routes, and adjacent components" },
       { name: "--react-search-limit", usage: "Maximum UI component search results (default: 5)" },
       { name: "--human", usage: "Generate .tsjig_human_prompt.md with linked Human Workbench Context (0 tokens)" },
@@ -120,9 +126,16 @@ async function run() {
   const ws = path.resolve(typeof args["--workspace"] === "string" ? args["--workspace"] : process.cwd());
 
   if (args["--serve-mcp"]) {
-    process.stderr.write(`🚀 [MCP SERVER] tsjig listening on stdio (workspace: ${ws})...\n`);
-    const srv = new TsjigMCPServer(ws);
+    const phase = typeof args["--mcp-phase"] === "string" ? args["--mcp-phase"] : undefined;
+    process.stderr.write(`🚀 [MCP SERVER] tsjig listening on stdio (workspace: ${ws}, phase: ${phase ?? process.env.TSJIG_MCP_PHASE ?? "design"})...\n`);
+    const srv = new TsjigMCPServer(ws, undefined, phase);
     await srv.serveStdio();
+    return;
+  }
+  if (args["--list-tools"]) {
+    const phase = typeof args["--mcp-phase"] === "string" ? args["--mcp-phase"] : undefined;
+    const tools = new TsjigMCPServer(ws, undefined, phase).getActiveTools();
+    console.log(JSON.stringify({ phase: phase ?? "all", count: tools.length, tools: tools.map((t) => ({ name: t.name, description: t.description })) }, null, 2));
     return;
   }
   if (args["--init"]) {
@@ -146,6 +159,21 @@ async function run() {
   if (args["--plan"]) {
     const goal = typeof args["--goal"] === "string" ? args["--goal"] : "";
     console.log(JSON.stringify(planImpact(ws, goal), null, 2));
+    return;
+  }
+  if (args["--apply-react-ui-insertion"]) {
+    const targetComponent = typeof args["--target-component"] === "string" ? args["--target-component"] : "";
+    const query = typeof args["--query"] === "string" ? args["--query"] : "";
+    const snippet = typeof args["--snippet"] === "string" ? args["--snippet"] : "";
+    const limit = typeof args["--limit"] === "string" ? Number(args["--limit"]) : 5;
+    if (!targetComponent || !query || !snippet) {
+      console.error("--apply-react-ui-insertion requires --target-component, --query, and --snippet");
+      process.exitCode = 1;
+      return;
+    }
+    const res = applyReactUIInsertion(ws, targetComponent, query, snippet, limit);
+    console.log(JSON.stringify(res, null, 2));
+    if (!res.applied) process.exitCode = 1;
     return;
   }
   if (args["--react-map"]) {

@@ -10,7 +10,7 @@ import { defaultGuardrailRegistry, defaultToolCatalog, defaultWorkflowPlaybooks 
 import { generateHumanBrief } from "../src/agent/human.js";
 import { initWorkspace } from "../src/agent/init_workspace.js";
 import { prepareVerifiedPR } from "../src/agent/pr_prep.js";
-import { analyzeReactMap, renderReactMapMarkdown, searchReactUI } from "../src/agent/react_map.js";
+import { analyzeReactMap, planReactUIInsertion, renderReactMapMarkdown, searchReactUI } from "../src/agent/react_map.js";
 import { searchRelativeCode } from "../src/agent/relative_search.js";
 import { applyShrinkingBaseline, evaluateWorkspaceRules, mineConventions, snapshotBaseline } from "../src/agent/rules_engine.js";
 import { CLI_FLAG_GROUPS, formatCLIUsage } from "../src/cli/main.js";
@@ -23,7 +23,7 @@ test("Double Lock: MCP tools/list matches DefaultToolCatalog 1-to-1", () => {
   const catalogNames = defaultToolCatalog().map((t) => t.name).sort();
   assert.deepEqual(mcpNames, catalogNames, "MCP tools/list and defaultToolCatalog() must stay in strict 1-to-1 parity");
 
-  const srv = new TsjigMCPServer(process.cwd());
+  const srv = new TsjigMCPServer(process.cwd(), undefined, "all");
   const resp = srv.handleRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   const tools = (resp?.result as { tools: Array<{ name: string }> }).tools;
   assert.equal(tools.length, catalogNames.length);
@@ -150,7 +150,16 @@ test("React UI Map resolves file routes, React Router entries, barrels, and shar
   );
   fs.writeFileSync(
     path.join(dir, "src", "components", "SharedNav.tsx"),
-    'import MenuControl from "@/components/MenuControl"; export const SharedNav = ({ active }: { active: string }) => <nav id="primary-nav" data-testid="shared-nav" aria-label="Primary navigation">{/* Botón menú hamburguesa flotante */}<Menu className="menu-icon" /><button id={`menu-${active}`} title="Open menu" /><MenuControl /></nav>;\n',
+    `import MenuControl from "@/components/MenuControl";
+export const SharedNav = ({ active }: { active: string }) => (
+  <nav id="primary-nav" data-testid="shared-nav" aria-label="Primary navigation">
+    {/* Botón menú hamburguesa flotante */}
+    <Menu className="menu-icon" />
+    <button id={\`menu-\${active}\`} title="Open menu" />
+    <MenuControl />
+  </nav>
+);
+`,
   );
   fs.writeFileSync(path.join(dir, "src", "components", "MenuControl.tsx"), 'export default function MenuControl() { return <button id="shared-menu" />; }\n');
   fs.writeFileSync(path.join(dir, "src", "components", "AppShell.tsx"), 'import { SharedNav } from "./SharedNav"; export const AppShell = () => <header><SharedNav /></header>;\n');
@@ -210,11 +219,46 @@ test("React UI Map resolves file routes, React Router entries, barrels, and shar
   assert.ok(uiMatch.neighbors.some((neighbor) => neighbor.relation === "used_by" && neighbor.component.name === "AppShell"));
   assert.ok(uiMatch.neighbors.some((neighbor) => neighbor.relation === "contains" && neighbor.component.name === "MenuControl"));
   assert.match(uiSearch.summary, /direct parent\/child components/);
-  assert.match(uiSearch.analysis, /^Analysis: strongest match is /);
-  assert.match(uiSearch.analysis, /SharedNav \(src\/components\/SharedNav\.tsx:\d+\)/);
+  assert.match(uiSearch.analysis, /^Analysis: start at /);
+  assert.match(uiSearch.analysis, /Analysis: start at SharedNav \(src\/components\/SharedNav\.tsx:\d+\)/);
   assert.match(uiSearch.analysis, /routes: \/one, \/settings, \/two/);
-  assert.match(uiSearch.analysis, /parents: AppShell/);
-  assert.match(uiSearch.analysis, /children: MenuControl/);
+  assert.match(uiSearch.analysis, /parents: AppShell \(src\/components\/AppShell\.tsx:\d+\)/);
+  assert.match(uiSearch.analysis, /children: MenuControl \(src\/components\/MenuControl\.tsx:\d+\)/);
+  assert.equal("insertion_point" in uiMatch, false, "ordinary UI search should not imply an insertion intent");
+  assert.doesNotMatch(uiSearch.analysis, /candidate insertion/);
+  const insertionPlan = planReactUIInsertion(dir, "SharedNav", "menú hamburguesa", 5);
+  assert.equal(insertionPlan.status, "ready");
+  assert.equal(insertionPlan.target?.name, "SharedNav");
+  assert.equal(insertionPlan.insertion_point?.container, "nav");
+  assert.equal(insertionPlan.insertion_point?.insert_before, "Menu");
+  assert.equal(insertionPlan.insertion_point?.file, "src/components/SharedNav.tsx");
+  assert.ok((insertionPlan.insertion_point?.line ?? 0) > 0);
+  assert.ok((insertionPlan.insertion_point?.column ?? 0) > 0);
+  assert.ok(insertionPlan.insertion_point?.container_opening.line);
+  assert.ok(insertionPlan.insertion_point?.container_closing?.line);
+  assert.ok(insertionPlan.insertion_point!.container_opening.line <= insertionPlan.insertion_point!.line);
+  assert.ok(insertionPlan.insertion_point!.container_closing!.line > insertionPlan.insertion_point!.line);
+  assert.ok(insertionPlan.context.some((line) => line.includes("[INSERT HERE]")));
+  assert.ok(insertionPlan.context.some((line) => line.includes("CONTAINER OPENS")));
+  assert.ok(insertionPlan.context.some((line) => line.includes("CONTAINER CLOSES")));
+  assert.ok(insertionPlan.related_matches.some((match) => match.component.name === "SharedNav"));
+
+  const insertionResponse = new TsjigMCPServer(dir).handleRequest({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: {
+      name: "ts_plan_react_ui_insertion",
+      arguments: { target_component: "SharedNav", query: "menú hamburguesa" },
+    },
+  });
+  const insertionCallResult = insertionResponse?.result as { content: Array<{ text: string }>; isError: boolean };
+  assert.equal(insertionCallResult.isError, false);
+  assert.equal(JSON.parse(insertionCallResult.content[0].text).status, "ready");
+
+  const unknownTarget = planReactUIInsertion(dir, "Shared", "menú hamburguesa");
+  assert.equal(unknownTarget.status, "target_not_found");
+  assert.ok(unknownTarget.target_candidates.some((candidate) => candidate.name === "SharedNav"));
   const crossLanguageSearch = searchReactUI(dir, "hamburger menu", 5);
   assert.ok(crossLanguageSearch.matches.some((match) => match.component.name === "SharedNav"));
 
@@ -269,6 +313,15 @@ test("React UI Map resolves file routes, React Router entries, barrels, and shar
     "docs/modules/tech-frontend/pages/react-ui-map.adoc",
     "docs/modules/tech-frontend/pages/component-index.adoc",
   ]);
+  fs.writeFileSync(
+    path.join(dir, "src", "components", "BrokenNav.tsx"),
+    "export function BrokenNav() { return <nav><div></nav>; }\n",
+  );
+  const brokenTarget = planReactUIInsertion(dir, "BrokenNav", "navigation");
+  assert.equal(brokenTarget.status, "invalid_target_jsx");
+  assert.equal(brokenTarget.insertion_point, null);
+  assert.ok(brokenTarget.diagnostics.length > 0);
+  assert.ok(brokenTarget.context.some((line) => line.includes("[SYNTAX ERROR at column")));
 });
 
 test("React UI Map does not mistake Vite src/pages modules for file-based routes", () => {

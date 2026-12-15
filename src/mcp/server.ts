@@ -11,7 +11,7 @@ import { explainHarness } from "../agent/explain.js";
 import { generateHumanBrief } from "../agent/human.js";
 import { initWorkspace } from "../agent/init_workspace.js";
 import { prepareVerifiedPR } from "../agent/pr_prep.js";
-import { analyzeReactMap, renderReactMapMarkdown, searchReactUI } from "../agent/react_map.js";
+import { analyzeReactMap, applyReactUIInsertion, planReactUIInsertion, renderReactMapMarkdown, searchReactUI } from "../agent/react_map.js";
 import { searchRelativeCode } from "../agent/relative_search.js";
 import { addStyleRule, mineConventions, runVerificationLadder, snapshotBaseline } from "../agent/rules_engine.js";
 
@@ -69,7 +69,7 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
     },
     {
       name: "ts_search_react_ui",
-      description: "[React UI Discovery: Read-Only, 0 Tokens] Searches UI concepts in component names, JSX text, comments, selectors, and routes; returns ranked matches, direct parent/child components, routes, and a one-line structural analysis of the strongest match.",
+      description: "[React UI Discovery: Read-Only, 0 Tokens] Searches UI concepts in component names, JSX text, comments, selectors, and routes; returns ranked matches, exact source line references, routes, and direct parent/child components. Search only; use ts_plan_react_ui_insertion when planning an insertion.",
       inputSchema: {
         type: "object",
         properties: {
@@ -77,6 +77,33 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
           limit: { type: "number", description: "Maximum number of ranked component matches (default: 5)." },
         },
         required: ["query"],
+      },
+    },
+    {
+      name: "ts_plan_react_ui_insertion",
+      description: "[React UI Insertion Planner: Read-Only, 0 Tokens] Searches related UI patterns, resolves the exact target, and returns a JSX-AST insertion point with opening/closing container locations and marked source context. Refuses to suggest a point when target JSX has syntax errors; never edits files.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          target_component: { type: "string", description: "Exact React component name or source file (e.g. FleetShadowDashboard or src/pages/FleetShadowDashboard.tsx)." },
+          query: { type: "string", description: "UI behavior or existing pattern to search for (e.g. 'menú hamburguesa')." },
+          limit: { type: "number", description: "Maximum related UI pattern matches (default: 5)." },
+        },
+        required: ["target_component", "query"],
+      },
+    },
+    {
+      name: "ts_apply_react_ui_insertion",
+      description: "[React UI Insertion Editor: Writes File] Plans the JSX-AST insertion point, inserts the provided JSX snippet at the exact line/column with matching indentation, and validates TSX syntax before writing. Refuses to write if target or edited JSX has syntax errors.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          target_component: { type: "string", description: "Exact React component name or source file (e.g. FleetShadowDashboard or src/pages/FleetShadowDashboard.tsx)." },
+          query: { type: "string", description: "UI behavior or existing pattern to search for (e.g. 'menú hamburguesa')." },
+          snippet: { type: "string", description: "JSX snippet to insert at the planned insertion point." },
+          limit: { type: "number", description: "Maximum related UI pattern matches (default: 5)." },
+        },
+        required: ["target_component", "query", "snippet"],
       },
     },
     {
@@ -213,11 +240,98 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
         properties: { title: { type: "string" } },
       },
     },
+    {
+      name: "ts_set_phase",
+      description: "[Dynamic Context Router] Switches the active MCP tool phase ('design', 'build', 'delivery', 'all') and emits notifications/tools/list_changed so small local LLMs load only ~8-10 schemas instead of 23 (~60% schema token savings).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          phase: { type: "string", enum: ["design", "build", "delivery", "all"], description: "Target workflow phase." },
+        },
+        required: ["phase"],
+      },
+    },
   ];
 }
 
+export type MCPPhase = "all" | "design" | "build" | "delivery";
+
+const PHASE_TOOLS: Record<Exclude<MCPPhase, "all">, Set<string>> = {
+  design: new Set([
+    "ts_set_phase",
+    "ts_explain_harness",
+    "ts_init_workspace",
+    "ts_plan_impact",
+    "ts_react_map",
+    "ts_search_react_ui",
+    "ts_plan_react_ui_insertion",
+    "ts_ast_skeleton",
+    "ts_search_relative_code",
+    "ts_human_brief",
+  ]),
+  build: new Set([
+    "ts_set_phase",
+    "ts_plan_react_ui_insertion",
+    "ts_apply_react_ui_insertion",
+    "ts_verify",
+    "ts_analyze_coverage",
+    "ts_add_style_rule",
+    "ts_baseline_snapshot",
+    "ts_mine_conventions",
+    "ts_search_relative_code",
+  ]),
+  delivery: new Set([
+    "ts_set_phase",
+    "ts_verify",
+    "ts_doc_next_slice",
+    "ts_doc_commit_slice",
+    "ts_doc_auto",
+    "ts_react_map_antora",
+    "ts_audit_contracts",
+    "ts_generate_contracts",
+    "ts_prepare_pr",
+  ]),
+};
+
+export function normalizeMCPPhase(raw?: string): MCPPhase {
+  const v = (raw || "").trim().toLowerCase();
+  if (v === "design" || v === "build" || v === "delivery" || v === "all") return v;
+  return "design";
+}
+
 export class TsjigMCPServer {
-  constructor(private readonly workspaceDir: string) {}
+  private phase: MCPPhase;
+
+  constructor(
+    private readonly workspaceDir: string,
+    private readonly onNotify?: (notification: { jsonrpc: "2.0"; method: string; params?: Record<string, unknown> }) => void,
+    initialPhase?: string,
+  ) {
+    this.phase = normalizeMCPPhase(initialPhase ?? process.env.TSJIG_MCP_PHASE);
+  }
+
+  getPhase(): MCPPhase {
+    return this.phase;
+  }
+
+  getActiveTools(): MCPToolDef[] {
+    const all = getMCPToolDefinitions();
+    if (this.phase === "all") return all;
+    const allowed = PHASE_TOOLS[this.phase];
+    return all.filter((t) => allowed.has(t.name));
+  }
+
+  setPhase(nextPhase: string): { phase: MCPPhase; active_tools: number; total_tools: number; tools: string[] } {
+    this.phase = normalizeMCPPhase(nextPhase);
+    this.onNotify?.({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    const active = this.getActiveTools();
+    return {
+      phase: this.phase,
+      active_tools: active.length,
+      total_tools: getMCPToolDefinitions().length,
+      tools: active.map((t) => t.name),
+    };
+  }
 
   handleRequest(req: RPCRequest): RPCResponse | null {
     if (req.id === undefined || req.id === null) {
@@ -232,19 +346,71 @@ export class TsjigMCPServer {
       case "resources/templates/list":
         return { jsonrpc: "2.0", id: req.id, result: { resourceTemplates: [] } };
       case "prompts/list":
-        return { jsonrpc: "2.0", id: req.id, result: { prompts: [] } };
+        return {
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            prompts: [
+              {
+                name: "tsjig-design",
+                description: "Phase 1 (Design): Plan impact, inspect React UI map, and locate JSX insertion points.",
+                arguments: [{ name: "goal", description: "Feature or UI change goal", required: true }],
+              },
+              {
+                name: "tsjig-build",
+                description: "Phase 2 (Build): Switch to build phase, apply changes, and run ts_verify.",
+                arguments: [{ name: "target", description: "Target component or file", required: false }],
+              },
+              {
+                name: "tsjig-delivery",
+                description: "Phase 3 (Delivery): Audit contracts, update Antora docs, and prepare a verified PR.",
+                arguments: [{ name: "title", description: "PR title", required: false }],
+              },
+              {
+                name: "tsjig-insert-ui",
+                description: "Insert a React UI component into a target page/component using AST-validated insertion.",
+                arguments: [
+                  { name: "target_component", description: "Target React component or file", required: true },
+                  { name: "query", description: "UI pattern to search (e.g. 'menú hamburguesa')", required: true },
+                ],
+              },
+            ],
+          },
+        };
+      case "prompts/get": {
+        const pname = String(req.params?.name || "");
+        const pargs = (req.params?.arguments as Record<string, unknown>) || {};
+        const promptTexts: Record<string, string> = {
+          "tsjig-design": `Use ts_plan_impact(goal="${String(pargs.goal || "")}") and ts_search_react_ui to locate the target component before editing.`,
+          "tsjig-build": `Switch to build phase with ts_set_phase(phase="build"), apply edits${pargs.target ? ` on ${String(pargs.target)}` : ""}, and run ts_verify().`,
+          "tsjig-delivery": `Switch to delivery phase with ts_set_phase(phase="delivery"), run ts_audit_contracts(), and prepare the PR${pargs.title ? ` titled "${String(pargs.title)}"` : ""} with ts_prepare_pr().`,
+          "tsjig-insert-ui": `1. Call ts_plan_react_ui_insertion(target_component="${String(pargs.target_component || "")}", query="${String(pargs.query || "")}")\n2. Switch to build phase if needed and call ts_apply_react_ui_insertion with the JSX snippet\n3. Add any missing recommended_imports and run ts_verify().`,
+        };
+        const text = promptTexts[pname];
+        if (!text) {
+          return { jsonrpc: "2.0", id: req.id, error: { code: -32602, message: `Unknown prompt '${pname}'` } };
+        }
+        return {
+          jsonrpc: "2.0",
+          id: req.id,
+          result: {
+            description: pname,
+            messages: [{ role: "user", content: { type: "text", text } }],
+          },
+        };
+      }
       case "initialize":
         return {
           jsonrpc: "2.0",
           id: req.id,
           result: {
             protocolVersion: "2024-11-05",
-            capabilities: { tools: {} },
+            capabilities: { tools: { listChanged: true }, prompts: {} },
             serverInfo: { name: "tsjig", version: "1.0.0" },
           },
         };
       case "tools/list":
-        return { jsonrpc: "2.0", id: req.id, result: { tools: getMCPToolDefinitions() } };
+        return { jsonrpc: "2.0", id: req.id, result: { tools: this.getActiveTools() } };
       case "tools/call": {
         const name = String(req.params?.name || "");
         const args = (req.params?.arguments as Record<string, unknown>) || {};
@@ -283,6 +449,29 @@ export class TsjigMCPServer {
       case "ts_search_react_ui":
         return JSON.stringify(
           searchReactUI(ws, String(args.query || ""), Number(args.limit || 5)),
+          null,
+          2,
+        );
+      case "ts_plan_react_ui_insertion":
+        return JSON.stringify(
+          planReactUIInsertion(
+            ws,
+            String(args.target_component || ""),
+            String(args.query || ""),
+            Number(args.limit || 5),
+          ),
+          null,
+          2,
+        );
+      case "ts_apply_react_ui_insertion":
+        return JSON.stringify(
+          applyReactUIInsertion(
+            ws,
+            String(args.target_component || ""),
+            String(args.query || ""),
+            String(args.snippet || ""),
+            Number(args.limit || 5),
+          ),
           null,
           2,
         );
@@ -355,6 +544,8 @@ export class TsjigMCPServer {
         return JSON.stringify(generateContracts(ws, Boolean(args.enforce_rules)), null, 2);
       case "ts_prepare_pr":
         return JSON.stringify(prepareVerifiedPR(ws, String(args.title || "")), null, 2);
+      case "ts_set_phase":
+        return JSON.stringify(this.setPhase(String(args.phase || "all")), null, 2);
       default:
         throw new Error(`tool '${name}' not found`);
     }

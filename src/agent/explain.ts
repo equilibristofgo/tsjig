@@ -213,7 +213,9 @@ export function defaultToolCatalog(): ToolCatalogEntry[] {
     { name: "ts_init_workspace", category: "Onboarding", purpose: "Non-destructively bootstraps tsjig in a TS/React repo: probes binaries, writes .roo/mcp.json (if absent), and generates .tsjig/repo-map.md." },
     { name: "ts_plan_impact", category: "Core Pipeline", purpose: "Read-only Phase 1: locates candidate React components/hooks/types, referencing files, and topological module DAG at 0 tokens." },
     { name: "ts_react_map", category: "Discovery", purpose: "Builds a compact, deterministic map from detected React pages to rendered components and shows components shared across pages at 0 tokens." },
-    { name: "ts_search_react_ui", category: "Discovery", purpose: "Ranks React UI components against a natural-language concept using JSX text, comments, selectors, component names, and routes, then returns direct parent/child components for follow-up." },
+    { name: "ts_search_react_ui", category: "Discovery", purpose: "Searches UI concepts in component labels, comments, selectors, component names, and routes, returning exact source references and parent/child components without inferring an insertion intent." },
+    { name: "ts_plan_react_ui_insertion", category: "Discovery", purpose: "Read-only JSX-AST insertion planner: searches related patterns, returns the insertion point plus matching container opening/closing locations, and refuses broken target JSX." },
+    { name: "ts_apply_react_ui_insertion", category: "Editing", purpose: "Applies a JSX snippet at the planned JSX-AST insertion point with matching indentation and validates TSX syntax before writing." },
     { name: "ts_react_map_antora", category: "Living Docs", purpose: "Writes the React route/component map as a linked Antora page and adds it to an existing module navigation." },
     { name: "ts_ast_skeleton", category: "Core Pipeline", purpose: "Extracts compact exported TypeScript/React AST signatures for a module to save local LLM tokens." },
     { name: "ts_verify", category: "Core Pipeline", purpose: "Runs Phase 3 Verification Ladder (tsc --noEmit, eslint, .tsjig rules + Shrinking Baseline, unit tests) and emits a Guardrail Receipt." },
@@ -229,6 +231,7 @@ export function defaultToolCatalog(): ToolCatalogEntry[] {
     { name: "ts_audit_contracts", category: "Contracts & Security", purpose: "Audits OpenAPI route drift, AsyncAPI/MQTT topic drift, hardcoded secrets, React XSS sinks, and JS bundle budgets at 0 tokens." },
     { name: "ts_generate_contracts", category: "Contracts & Security", purpose: "Runs OpenAPI/Zod codegen (npm run generate-api) at 0 tokens and optionally installs noDirectFetchOutsideApi rules." },
     { name: "ts_prepare_pr", category: "Delivery", purpose: "Verifies tsc, unit tests, secret scan, and living-docs freshness to draft an evidence-backed PR with mandatory human sign-off." },
+    { name: "ts_set_phase", category: "Context Router", purpose: "Switches active MCP tool phase ('design', 'build', 'delivery', 'all') and emits notifications/tools/list_changed to cut schema token overhead on local 9B models." },
   ];
 }
 
@@ -254,9 +257,17 @@ export function defaultWorkflowPlaybooks(): WorkflowPlaybook[] {
       id: "reuse_with_living_docs",
       scenario: "3. Find a UI concept and trace its neighboring React components",
       tool_chain: ["ts_search_react_ui", "ts_react_map", "ts_ast_skeleton"],
-      why: "Ranks likely UI components from labels, comments, selectors, and JSX; returns a one-line analysis of the strongest match plus its routes and direct parent/child links, so the agent can open the narrowest relevant source files.",
+      why: "Ranks likely UI components from labels, comments, selectors, and JSX and returns exact component declaration lines plus direct parent/child references. This is discovery only; use the separate insertion planner when an insertion location is needed.",
       cli_example: "tsjig --react-search 'menú hamburguesa' --workspace /path/to/frontend && tsjig --react-map --workspace /path/to/frontend",
       mcp_example: "ts_search_react_ui(query='menú hamburguesa') -> use the analysis line and direct links to open the relevant component/page source",
+    },
+    {
+      id: "plan_react_ui_insertion",
+      scenario: "3a. Find a structural insertion point for a React UI change",
+      tool_chain: ["ts_plan_impact", "ts_plan_react_ui_insertion"],
+      why: "Separates a read-only insertion plan from ordinary UI discovery: the planner performs its own related-pattern search, targets the named component, and returns the insertion point plus its enclosing JSX opening/closing tags and marked source excerpt. It refuses to recommend a point if TypeScript reports malformed target JSX, and never modifies files.",
+      cli_example: "Use the MCP tool `ts_plan_react_ui_insertion` with target_component='FleetShadowDashboard' and query='menú hamburguesa'.",
+      mcp_example: "ts_plan_impact(goal='add hamburger menu to FleetShadowDashboard') -> ts_plan_react_ui_insertion(target_component='FleetShadowDashboard', query='menú hamburguesa')",
     },
     {
       id: "living_docs_non_destructive",

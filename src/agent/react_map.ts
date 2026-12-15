@@ -32,6 +32,10 @@ export interface ReactMapComponentEdge {
 export interface ReactMapJSXNode {
   kind: "html" | "component" | "fragment";
   name: string;
+  line: number;
+  column: number;
+  closing_line?: number;
+  closing_column?: number;
   attributes: Record<string, string>;
   children: ReactMapJSXNode[];
 }
@@ -55,6 +59,36 @@ export interface ReactUISearchNeighbor {
   relation: "used_by" | "contains";
   component: ReactMapComponent;
   routes: string[];
+}
+
+export interface ReactUIInsertionPoint {
+  file: string;
+  line: number;
+  column: number;
+  container: string;
+  container_opening: { line: number; column: number };
+  container_closing: { line: number; column: number } | null;
+  insert_before: string;
+  insert_before_location: { line: number; column: number };
+}
+
+export interface ReactUIInsertionPlan {
+  query: string;
+  target_component: string;
+  status: "ready" | "target_not_found" | "no_anchor" | "invalid_target_jsx";
+  target: ReactMapComponent | null;
+  target_candidates: ReactMapComponent[];
+  related_matches: ReactUISearchMatch[];
+  insertion_point: ReactUIInsertionPoint | null;
+  recommended_imports?: Array<{
+    component: string;
+    from: string;
+    statement: string;
+    already_imported: boolean;
+  }>;
+  context: string[];
+  diagnostics: Array<{ code: number; message: string; line: number; column: number }>;
+  summary: string;
 }
 
 export interface ReactUISearchMatch {
@@ -266,9 +300,15 @@ function createJSXTree(component: ComponentNode, componentDeclarations: Map<ts.N
     }
     treeBudget.remaining--;
     if (ts.isJsxFragment(node)) {
+      const location = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+      const closing = sourceFile.getLineAndCharacterOfPosition(node.closingFragment.getStart(sourceFile));
       return {
         kind: "fragment",
         name: "Fragment",
+        line: location.line + 1,
+        column: location.character + 1,
+        closing_line: closing.line + 1,
+        closing_column: closing.character + 1,
         attributes: {},
         children: collectChildren(node.children, depth + 1),
       };
@@ -276,9 +316,16 @@ function createJSXTree(component: ComponentNode, componentDeclarations: Map<ts.N
     const opening = getOpeningElement(node);
     const name = opening.tagName.getText(sourceFile);
     const kind = /^[A-Z]/.test(name) ? "component" : "html";
+    const location = sourceFile.getLineAndCharacterOfPosition(opening.getStart(sourceFile));
+    const closing = ts.isJsxElement(node)
+      ? sourceFile.getLineAndCharacterOfPosition(node.closingElement.getStart(sourceFile))
+      : undefined;
     return {
       kind,
       name,
+      line: location.line + 1,
+      column: location.character + 1,
+      ...(closing ? { closing_line: closing.line + 1, closing_column: closing.character + 1 } : {}),
       attributes: selectorValues(node),
       children: ts.isJsxElement(node) ? collectChildren(node.children, depth + 1) : [],
     };
@@ -706,8 +753,25 @@ const uiSearchSynonyms: Record<string, string[]> = {
   menubar: ["menu"],
 };
 
-export function searchReactUI(workspaceDir: string, query: string, limit = 5): ReactUISearchResult {
-  const report = analyzeReactMap(workspaceDir);
+function findInsertionPoint(detail: ReactMapComponentDetail): ReactUIInsertionPoint | undefined {
+  const root = detail.jsx_tree.find((node) => node.children.length > 0);
+  const firstChild = root?.children[0];
+  if (!root || !firstChild) return undefined;
+  return {
+    file: detail.file,
+    line: firstChild.line,
+    column: firstChild.column,
+    container: root.name,
+    container_opening: { line: root.line, column: root.column },
+    container_closing: root.closing_line && root.closing_column
+      ? { line: root.closing_line, column: root.closing_column }
+      : null,
+    insert_before: firstChild.name,
+    insert_before_location: { line: firstChild.line, column: firstChild.column },
+  };
+}
+
+function searchReactUIFromReport(report: ReactMapReport, query: string, limit = 5): ReactUISearchResult {
   const queryTerms = [...new Set(searchTokens(query))];
   if (queryTerms.length === 0) {
     return {
@@ -799,18 +863,26 @@ export function searchReactUI(workspaceDir: string, query: string, limit = 5): R
   matches.sort((a, b) => b.score - a.score || a.component.name.localeCompare(b.component.name));
   const top = matches.slice(0, Math.max(1, limit));
   const best = top[0];
-  const formatNames = (names: string[]) => {
-    const shown = names.slice(0, 3);
+  const formatComponents = (components: ReactMapComponent[]) => {
+    const shown = components.slice(0, 3).map((component) =>
+      `${component.name} (${component.file}:${component.line})`,
+    );
     return shown.length === 0
       ? "none indexed"
-      : `${shown.join(", ")}${names.length > shown.length ? `, +${names.length - shown.length} more` : ""}`;
+      : `${shown.join(", ")}${components.length > shown.length ? `, +${components.length - shown.length} more` : ""}`;
+  };
+  const formatRoutes = (routes: string[]) => {
+    const shown = routes.slice(0, 3);
+    return shown.length === 0
+      ? "none indexed"
+      : `${shown.join(", ")}${routes.length > shown.length ? `, +${routes.length - shown.length} more` : ""}`;
   };
   const analysis = best
     ? [
-        `Analysis: strongest match is ${best.component.name} (${best.component.file}:${best.component.line})`,
-        `routes: ${formatNames(best.routes)}`,
-        `parents: ${formatNames(best.neighbors.filter((neighbor) => neighbor.relation === "used_by").map((neighbor) => neighbor.component.name))}`,
-        `children: ${formatNames(best.neighbors.filter((neighbor) => neighbor.relation === "contains").map((neighbor) => neighbor.component.name))}`,
+        `Analysis: start at ${best.component.name} (${best.component.file}:${best.component.line})`,
+        `routes: ${formatRoutes(best.routes)}`,
+        `parents: ${formatComponents(best.neighbors.filter((neighbor) => neighbor.relation === "used_by").map((neighbor) => neighbor.component))}`,
+        `children: ${formatComponents(best.neighbors.filter((neighbor) => neighbor.relation === "contains").map((neighbor) => neighbor.component))}`,
       ].join("; ") + "."
     : `Analysis: no component matched "${query}"; try a visible label, component name, selector, or route.`;
   return {
@@ -821,6 +893,312 @@ export function searchReactUI(workspaceDir: string, query: string, limit = 5): R
       ? `Found ${top.length} relevant UI component(s) across ${report.component_details.length} indexed React component(s); each result includes direct parent/child components for follow-up.`
       : `No UI components matched "${query}" across ${report.component_details.length} indexed React component(s).`,
     analysis,
+  };
+}
+
+export function searchReactUI(workspaceDir: string, query: string, limit = 5): ReactUISearchResult {
+  return searchReactUIFromReport(analyzeReactMap(workspaceDir), query, limit);
+}
+
+function insertionContext(workspaceDir: string, point: ReactUIInsertionPoint): string[] {
+  const filePath = path.join(workspaceDir, point.file);
+  const lines = fs.readFileSync(filePath, "utf-8").split(/\r?\n/);
+  const start = Math.max(1, point.line - 2);
+  const end = Math.min(lines.length, point.line + 2);
+  const lineNumbers = new Set<number>();
+  for (let lineNumber = start; lineNumber <= end; lineNumber++) lineNumbers.add(lineNumber);
+  lineNumbers.add(point.container_opening.line);
+  if (point.container_closing) lineNumbers.add(point.container_closing.line);
+  return [...lineNumbers].sort((a, b) => a - b).map((lineNumber) => {
+    let text = lines[lineNumber - 1] ?? "";
+    if (lineNumber === point.line) {
+      const column = Math.max(0, Math.min(text.length, point.column - 1));
+      const left = text.slice(0, column);
+      const right = text.slice(column);
+      text = `${left}[INSERT HERE]${right}`;
+      if (text.length > 240) {
+        const markerIndex = left.length;
+        const cropStart = Math.max(0, markerIndex - 100);
+        const cropEnd = Math.min(text.length, markerIndex + 120);
+        text = `${cropStart > 0 ? "..." : ""}${text.slice(cropStart, cropEnd)}${cropEnd < text.length ? "..." : ""}`;
+      }
+    } else if (text.length > 240) {
+      text = `${text.slice(0, 237)}...`;
+    }
+    const markers = [
+      lineNumber === point.line ? "INSERT" : "",
+      lineNumber === point.container_opening.line ? "CONTAINER OPENS" : "",
+      lineNumber === point.container_closing?.line ? "CONTAINER CLOSES" : "",
+    ].filter(Boolean);
+    return `${lineNumber}${markers.length ? ` [${markers.join("; ")}]` : ""}: ${text}`;
+  });
+}
+
+function diagnosticContext(
+  workspaceDir: string,
+  file: string,
+  diagnostics: Array<{ line: number; column: number }>,
+): string[] {
+  const lines = fs.readFileSync(path.join(workspaceDir, file), "utf-8").split(/\r?\n/);
+  const lineNumbers = new Set<number>();
+  for (const diagnostic of diagnostics) {
+    for (let lineNumber = Math.max(1, diagnostic.line - 2); lineNumber <= Math.min(lines.length, diagnostic.line + 2); lineNumber++) {
+      lineNumbers.add(lineNumber);
+    }
+  }
+  return [...lineNumbers].sort((a, b) => a - b).map((lineNumber) => {
+    const text = lines[lineNumber - 1] ?? "";
+    const diagnostic = diagnostics.find((item) => item.line === lineNumber);
+    const marker = diagnostic ? ` [SYNTAX ERROR at column ${diagnostic.column}]` : "";
+    return `${lineNumber}${marker}: ${text.length > 240 ? `${text.slice(0, 237)}...` : text}`;
+  });
+}
+
+export function planReactUIInsertion(
+  workspaceDir: string,
+  targetComponent: string,
+  query: string,
+  limit = 5,
+): ReactUIInsertionPlan {
+  const report = analyzeReactMap(workspaceDir);
+  const targetText = targetComponent.trim().replace(/\\/g, "/").toLowerCase();
+  const exact = report.component_details.find((detail) =>
+    detail.name.toLowerCase() === targetText || detail.file.toLowerCase() === targetText,
+  );
+  const candidates = exact
+    ? []
+    : report.component_details
+      .filter((detail) =>
+        detail.name.toLowerCase().includes(targetText) || detail.file.toLowerCase().includes(targetText),
+      )
+      .slice(0, 5)
+      .map(({ name, file, line }) => ({ name, file, line }));
+  const relatedMatches = searchReactUIFromReport(report, query, limit).matches;
+  if (!exact) {
+    return {
+      query,
+      target_component: targetComponent,
+      status: "target_not_found",
+      target: null,
+      target_candidates: candidates,
+      related_matches: relatedMatches,
+      insertion_point: null,
+      context: [],
+      diagnostics: [],
+      summary: candidates.length > 0
+        ? `Target component "${targetComponent}" was not found exactly; review target_candidates and retry with a component name or file path.`
+        : `Target component "${targetComponent}" was not found in the React map.`,
+    };
+  }
+
+  const target = { name: exact.name, file: exact.file, line: exact.line };
+  const targetPath = path.join(report.workspace_dir, exact.file);
+  const targetSource = fs.readFileSync(targetPath, "utf-8");
+  const syntaxFile = ts.createSourceFile(targetPath, targetSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const diagnostics = (ts.transpileModule(targetSource, {
+    fileName: targetPath,
+    compilerOptions: {
+      jsx: ts.JsxEmit.Preserve,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+    },
+    reportDiagnostics: true,
+  }).diagnostics ?? [])
+    .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
+    .map((diagnostic) => {
+      const location = diagnostic.start === undefined
+        ? { line: 1, character: 0 }
+        : syntaxFile.getLineAndCharacterOfPosition(diagnostic.start);
+      return {
+        code: diagnostic.code,
+        message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+        line: location.line + 1,
+        column: location.character + 1,
+      };
+    });
+  if (diagnostics.length > 0) {
+    return {
+      query,
+      target_component: targetComponent,
+      status: "invalid_target_jsx",
+      target,
+      target_candidates: [],
+      related_matches: relatedMatches,
+      insertion_point: null,
+      context: diagnosticContext(report.workspace_dir, exact.file, diagnostics),
+      diagnostics,
+      summary: `Cannot propose an insertion point for ${exact.name}: its source has ${diagnostics.length} TypeScript/JSX syntax error(s). The context includes the reported lines; fix these first to avoid worsening unbalanced JSX.`,
+    };
+  }
+
+function buildRecommendedImports(
+  targetFile: string,
+  targetSource: string,
+  matches: ReactUISearchMatch[],
+): NonNullable<ReactUIInsertionPlan["recommended_imports"]> {
+  const fromDir = path.posix.dirname(targetFile.replace(/\\/g, "/"));
+  const seen = new Set<string>();
+  const out: NonNullable<ReactUIInsertionPlan["recommended_imports"]> = [];
+  for (const m of matches) {
+    const compFile = m.component.file.replace(/\\/g, "/");
+    if (compFile === targetFile.replace(/\\/g, "/")) continue;
+    if (seen.has(m.component.name)) continue;
+    seen.add(m.component.name);
+    let rel = path.posix.relative(fromDir, compFile).replace(/\.(tsx?|jsx?)$/, "");
+    if (!rel.startsWith(".")) rel = `./${rel}`;
+    const alreadyImported = new RegExp(`\\bimport\\b[^;]*\\b${m.component.name}\\b`).test(targetSource);
+    out.push({
+      component: m.component.name,
+      from: rel,
+      statement: `import { ${m.component.name} } from "${rel}";`,
+      already_imported: alreadyImported,
+    });
+  }
+  return out;
+}
+
+  const insertionPoint = findInsertionPoint(exact);
+  if (!insertionPoint) {
+    return {
+      query,
+      target_component: targetComponent,
+      status: "no_anchor",
+      target,
+      target_candidates: [],
+      related_matches: relatedMatches,
+      insertion_point: null,
+      context: [],
+      diagnostics: [],
+      summary: `Found ${exact.name} at ${exact.file}:${exact.line}, but no root container with a direct JSX child was detected as an insertion anchor.`,
+    };
+  }
+
+  const recommendedImports = buildRecommendedImports(exact.file, targetSource, relatedMatches);
+  const missingImports = recommendedImports.filter((imp) => !imp.already_imported);
+  const importHint = missingImports.length > 0
+    ? ` Remember to add missing import(s) if used: ${missingImports.map((i) => i.statement).join(" ")}`
+    : "";
+
+  return {
+    query,
+    target_component: targetComponent,
+    status: "ready",
+    target,
+    target_candidates: [],
+    related_matches: relatedMatches,
+    insertion_point: insertionPoint,
+    recommended_imports: recommendedImports,
+    context: insertionContext(report.workspace_dir, insertionPoint),
+    diagnostics: [],
+    summary: `For ${exact.name} (${exact.file}:${exact.line}), insert before <${insertionPoint.insert_before}> inside <${insertionPoint.container}> at ${insertionPoint.file}:${insertionPoint.line}:${insertionPoint.column}. The existing subtree and its matching closing tag at ${insertionPoint.container_closing?.line ?? "unknown"} must be preserved; this is a read-only insertion plan.${importHint}`,
+  };
+}
+
+export interface ReactUIInsertionApplyResult extends Omit<ReactUIInsertionPlan, "status"> {
+  status: ReactUIInsertionPlan["status"] | "invalid_edited_jsx";
+  applied: boolean;
+  edited_file: string | null;
+  post_diagnostics: ReactUIInsertionPlan["diagnostics"];
+}
+
+export function applyReactUIInsertion(
+  workspaceDir: string,
+  targetComponent: string,
+  query: string,
+  snippet: string,
+  limit = 5,
+): ReactUIInsertionApplyResult {
+  const plan = planReactUIInsertion(workspaceDir, targetComponent, query, limit);
+  if (plan.status !== "ready" || !plan.insertion_point) {
+    return {
+      ...plan,
+      applied: false,
+      edited_file: null,
+      post_diagnostics: [],
+    };
+  }
+
+  const point = plan.insertion_point;
+  const targetPath = path.join(path.resolve(workspaceDir), point.file);
+  const original = fs.readFileSync(targetPath, "utf-8");
+  const lines = original.split(/\r?\n/);
+  const targetIdx = point.line - 1;
+  if (targetIdx < 0 || targetIdx >= lines.length) {
+    return {
+      ...plan,
+      applied: false,
+      edited_file: null,
+      post_diagnostics: [],
+      summary: `Insertion line ${point.line} is out of bounds for ${point.file}.`,
+    };
+  }
+
+  const targetLine = lines[targetIdx] ?? "";
+  const colIdx = Math.max(0, Math.min(targetLine.length, point.column - 1));
+  const indentMatch = targetLine.match(/^(\s*)/);
+  const indent = indentMatch ? indentMatch[1] : "";
+  const before = targetLine.slice(0, colIdx);
+  const after = targetLine.slice(colIdx);
+
+  const insertedLineCount = before.trim() === "" ? snippet.split(/\r?\n/).length : 1;
+  if (before.trim() === "") {
+    const snippetLines = snippet.split(/\r?\n/).map((l) => (l.trim() ? `${indent}${l}` : l));
+    lines.splice(targetIdx, 1, ...snippetLines, `${indent}${after}`);
+  } else {
+    lines[targetIdx] = `${before}${snippet}${after}`;
+  }
+
+  const edited = lines.join("\n");
+  const syntaxFile = ts.createSourceFile(targetPath, edited, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const postDiagnostics = (ts.transpileModule(edited, {
+    fileName: targetPath,
+    compilerOptions: {
+      jsx: ts.JsxEmit.Preserve,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+    },
+    reportDiagnostics: true,
+  }).diagnostics ?? [])
+    .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
+    .map((diagnostic) => {
+      const location = diagnostic.start === undefined
+        ? { line: 1, character: 0 }
+        : syntaxFile.getLineAndCharacterOfPosition(diagnostic.start);
+      return {
+        code: diagnostic.code,
+        message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+        line: location.line + 1,
+        column: location.character + 1,
+      };
+    });
+
+  if (postDiagnostics.length > 0) {
+    return {
+      ...plan,
+      status: "invalid_edited_jsx",
+      applied: false,
+      edited_file: null,
+      post_diagnostics: postDiagnostics,
+      summary: `Refused to write ${point.file}: inserting the snippet produced ${postDiagnostics.length} TypeScript/JSX syntax error(s).`,
+    };
+  }
+
+  fs.writeFileSync(targetPath, edited, "utf-8");
+  const ctxStart = Math.max(0, targetIdx - 2);
+  const ctxEnd = Math.min(lines.length - 1, targetIdx + insertedLineCount + 1);
+  const postContext: string[] = [];
+  for (let i = ctxStart; i <= ctxEnd; i++) {
+    const isInserted = i >= targetIdx && i < targetIdx + insertedLineCount;
+    postContext.push(`${i + 1}${isInserted ? " [INSERTED]" : ""}: ${lines[i] ?? ""}`);
+  }
+
+  return {
+    ...plan,
+    applied: true,
+    edited_file: point.file,
+    context: postContext,
+    post_diagnostics: [],
+    summary: `Inserted snippet into ${point.file} at ${point.line}:${point.column} (before <${point.insert_before}> inside <${point.container}>) and verified 0 TSX syntax errors.`,
   };
 }
 
