@@ -254,9 +254,9 @@ export function defaultWorkflowPlaybooks(): WorkflowPlaybook[] {
       id: "reuse_with_living_docs",
       scenario: "3. Find a UI concept and trace its neighboring React components",
       tool_chain: ["ts_search_react_ui", "ts_react_map", "ts_ast_skeleton"],
-      why: "Ranks likely UI components from labels, comments, selectors, and JSX; direct parent/child links expose adjacent placement candidates and routes for recursive discovery.",
+      why: "Ranks likely UI components from labels, comments, selectors, and JSX; returns a one-line analysis of the strongest match plus its routes and direct parent/child links, so the agent can open the narrowest relevant source files.",
       cli_example: "tsjig --react-search 'menú hamburguesa' --workspace /path/to/frontend && tsjig --react-map --workspace /path/to/frontend",
-      mcp_example: "ts_search_react_ui(query='menú hamburguesa') -> follow returned parent/child components -> ts_react_map()",
+      mcp_example: "ts_search_react_ui(query='menú hamburguesa') -> use the analysis line and direct links to open the relevant component/page source",
     },
     {
       id: "living_docs_non_destructive",

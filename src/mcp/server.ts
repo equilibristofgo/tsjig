@@ -69,7 +69,7 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
     },
     {
       name: "ts_search_react_ui",
-      description: "[React UI Discovery: Read-Only, 0 Tokens] Searches UI concepts in component names, JSX text, comments, selectors, and routes, then returns matched components with direct parent/child components and routes for recursive placement discovery.",
+      description: "[React UI Discovery: Read-Only, 0 Tokens] Searches UI concepts in component names, JSX text, comments, selectors, and routes; returns ranked matches, direct parent/child components, routes, and a one-line structural analysis of the strongest match.",
       inputSchema: {
         type: "object",
         properties: {

@@ -210,6 +210,11 @@ test("React UI Map resolves file routes, React Router entries, barrels, and shar
   assert.ok(uiMatch.neighbors.some((neighbor) => neighbor.relation === "used_by" && neighbor.component.name === "AppShell"));
   assert.ok(uiMatch.neighbors.some((neighbor) => neighbor.relation === "contains" && neighbor.component.name === "MenuControl"));
   assert.match(uiSearch.summary, /direct parent\/child components/);
+  assert.match(uiSearch.analysis, /^Analysis: strongest match is /);
+  assert.match(uiSearch.analysis, /SharedNav \(src\/components\/SharedNav\.tsx:\d+\)/);
+  assert.match(uiSearch.analysis, /routes: \/one, \/settings, \/two/);
+  assert.match(uiSearch.analysis, /parents: AppShell/);
+  assert.match(uiSearch.analysis, /children: MenuControl/);
   const crossLanguageSearch = searchReactUI(dir, "hamburger menu", 5);
   assert.ok(crossLanguageSearch.matches.some((match) => match.component.name === "SharedNav"));
 

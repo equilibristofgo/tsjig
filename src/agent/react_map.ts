@@ -71,6 +71,7 @@ export interface ReactUISearchResult {
   matches: ReactUISearchMatch[];
   indexed_components: number;
   summary: string;
+  analysis: string;
 }
 
 export interface ReactMapReport {
@@ -714,6 +715,7 @@ export function searchReactUI(workspaceDir: string, query: string, limit = 5): R
       matches: [],
       indexed_components: report.component_details.length,
       summary: "No searchable terms in the query.",
+      analysis: "Analysis: add a UI label, component name, selector, or route term to identify a structural starting point.",
     };
   }
 
@@ -796,6 +798,21 @@ export function searchReactUI(workspaceDir: string, query: string, limit = 5): R
   });
   matches.sort((a, b) => b.score - a.score || a.component.name.localeCompare(b.component.name));
   const top = matches.slice(0, Math.max(1, limit));
+  const best = top[0];
+  const formatNames = (names: string[]) => {
+    const shown = names.slice(0, 3);
+    return shown.length === 0
+      ? "none indexed"
+      : `${shown.join(", ")}${names.length > shown.length ? `, +${names.length - shown.length} more` : ""}`;
+  };
+  const analysis = best
+    ? [
+        `Analysis: strongest match is ${best.component.name} (${best.component.file}:${best.component.line})`,
+        `routes: ${formatNames(best.routes)}`,
+        `parents: ${formatNames(best.neighbors.filter((neighbor) => neighbor.relation === "used_by").map((neighbor) => neighbor.component.name))}`,
+        `children: ${formatNames(best.neighbors.filter((neighbor) => neighbor.relation === "contains").map((neighbor) => neighbor.component.name))}`,
+      ].join("; ") + "."
+    : `Analysis: no component matched "${query}"; try a visible label, component name, selector, or route.`;
   return {
     query,
     matches: top,
@@ -803,6 +820,7 @@ export function searchReactUI(workspaceDir: string, query: string, limit = 5): R
     summary: top.length > 0
       ? `Found ${top.length} relevant UI component(s) across ${report.component_details.length} indexed React component(s); each result includes direct parent/child components for follow-up.`
       : `No UI components matched "${query}" across ${report.component_details.length} indexed React component(s).`,
+    analysis,
   };
 }
 
