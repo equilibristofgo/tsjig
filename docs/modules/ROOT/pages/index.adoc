@@ -1,0 +1,33 @@
+= tsjig — Frontend Living Documentation
+:tsjig-generated: true
+:toc:
+
+== About This Documentation
+
+Maintained incrementally by **`tsjig`** (TypeScript/React Compiler API + Reverse MCP Interview + Antora).
+
+== Documentation Health
+
+[cols="1,1,1,1", options="header"]
+|===
+| Total Modules | Fresh | Stale | Pending
+
+| 3 | 3 | 0 | 0
+|===
+
+== Module Inventory
+
+[cols="2,1,1,5", options="header"]
+|===
+| Module | Status | AST Hash | Summary
+
+| xref:src-agent.adoc[`src/agent`] | fresh | `b0966c60d6c2` | Core deterministic harness engine for TypeScript/React: AST inspection, impact planning, React UI mapping and insertion, verification ladder, contracts audit, and living Antora documentation.
+| xref:src-mcp.adoc[`src/mcp`] | fresh | `0eb8d66eaa6f` | JSON-RPC 2.0 MCP stdio server exposing tsjig tools, phase-based context routing, and MCP prompts.
+| xref:src-cli.adoc[`src/cli`] | fresh | `1de372498af2` | CLI entry point for tsjig exposing workspace initialization, planning, React UI insertion, verification, living Antora docs, and the MCP stdio server.
+|===
+
+== Module Dependency DAG (Leaf → Root)
+
+. xref:src-agent.adoc[`src/agent`] — _leaf module (0 internal deps)_
+. xref:src-mcp.adoc[`src/mcp`] → depends on xref:src-agent.adoc[`src/agent`]
+. xref:src-cli.adoc[`src/cli`] → depends on xref:src-agent.adoc[`src/agent`], xref:src-mcp.adoc[`src/mcp`]

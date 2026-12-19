@@ -72,11 +72,21 @@ export interface ReactUIInsertionPoint {
   insert_before_location: { line: number; column: number };
 }
 
+export interface ReactTargetSizeAssessment {
+  file_lines: number;
+  file_chars: number;
+  jsx_elements_seen: number;
+  jsx_tree_truncated: boolean;
+  is_large: boolean;
+  reasons: string[];
+}
+
 export interface ReactUIInsertionPlan {
   query: string;
   target_component: string;
   status: "ready" | "target_not_found" | "no_anchor" | "invalid_target_jsx";
   target: ReactMapComponent | null;
+  target_size: ReactTargetSizeAssessment | null;
   target_candidates: ReactMapComponent[];
   related_matches: ReactUISearchMatch[];
   insertion_point: ReactUIInsertionPoint | null;
@@ -934,6 +944,28 @@ function insertionContext(workspaceDir: string, point: ReactUIInsertionPoint): s
   });
 }
 
+function assessTargetSize(detail: ReactMapComponentDetail, source: string): ReactTargetSizeAssessment {
+  const countNodes = (nodes: ReactMapJSXNode[]): number =>
+    nodes.reduce((count, node) => count + 1 + countNodes(node.children), 0);
+  const file_lines = source.split(/\r?\n/).length;
+  const file_chars = source.length;
+  const jsx_elements_seen = countNodes(detail.jsx_tree);
+  const jsx_tree_truncated = detail.tree_truncated;
+  const reasons: string[] = [];
+  if (file_lines >= 500) reasons.push(`target file has ${file_lines} lines`);
+  if (file_chars >= 24_000) reasons.push(`target file has ${file_chars} characters`);
+  if (jsx_elements_seen >= 160) reasons.push(`component has at least ${jsx_elements_seen} indexed JSX nodes`);
+  if (jsx_tree_truncated) reasons.push("component JSX outline exceeds the current indexing limit");
+  return {
+    file_lines,
+    file_chars,
+    jsx_elements_seen,
+    jsx_tree_truncated,
+    is_large: reasons.length > 0,
+    reasons,
+  };
+}
+
 function diagnosticContext(
   workspaceDir: string,
   file: string,
@@ -959,8 +991,9 @@ export function planReactUIInsertion(
   targetComponent: string,
   query: string,
   limit = 5,
+  precomputedReport?: ReactMapReport,
 ): ReactUIInsertionPlan {
-  const report = analyzeReactMap(workspaceDir);
+  const report = precomputedReport ?? analyzeReactMap(workspaceDir);
   const targetText = targetComponent.trim().replace(/\\/g, "/").toLowerCase();
   const exact = report.component_details.find((detail) =>
     detail.name.toLowerCase() === targetText || detail.file.toLowerCase() === targetText,
@@ -980,6 +1013,7 @@ export function planReactUIInsertion(
       target_component: targetComponent,
       status: "target_not_found",
       target: null,
+      target_size: null,
       target_candidates: candidates,
       related_matches: relatedMatches,
       insertion_point: null,
@@ -994,6 +1028,7 @@ export function planReactUIInsertion(
   const target = { name: exact.name, file: exact.file, line: exact.line };
   const targetPath = path.join(report.workspace_dir, exact.file);
   const targetSource = fs.readFileSync(targetPath, "utf-8");
+  const targetSize = assessTargetSize(exact, targetSource);
   const syntaxFile = ts.createSourceFile(targetPath, targetSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const diagnostics = (ts.transpileModule(targetSource, {
     fileName: targetPath,
@@ -1022,6 +1057,7 @@ export function planReactUIInsertion(
       target_component: targetComponent,
       status: "invalid_target_jsx",
       target,
+      target_size: targetSize,
       target_candidates: [],
       related_matches: relatedMatches,
       insertion_point: null,
@@ -1064,6 +1100,7 @@ function buildRecommendedImports(
       target_component: targetComponent,
       status: "no_anchor",
       target,
+      target_size: targetSize,
       target_candidates: [],
       related_matches: relatedMatches,
       insertion_point: null,
@@ -1084,6 +1121,7 @@ function buildRecommendedImports(
     target_component: targetComponent,
     status: "ready",
     target,
+    target_size: targetSize,
     target_candidates: [],
     related_matches: relatedMatches,
     insertion_point: insertionPoint,
@@ -1095,7 +1133,7 @@ function buildRecommendedImports(
 }
 
 export interface ReactUIInsertionApplyResult extends Omit<ReactUIInsertionPlan, "status"> {
-  status: ReactUIInsertionPlan["status"] | "invalid_edited_jsx";
+  status: ReactUIInsertionPlan["status"] | "invalid_edited_jsx" | "large_target_requires_confirmation";
   applied: boolean;
   edited_file: string | null;
   post_diagnostics: ReactUIInsertionPlan["diagnostics"];
@@ -1107,11 +1145,21 @@ export function applyReactUIInsertion(
   query: string,
   snippet: string,
   limit = 5,
+  confirmLargeTarget = false,
 ): ReactUIInsertionApplyResult {
   const plan = planReactUIInsertion(workspaceDir, targetComponent, query, limit);
   if (plan.status !== "ready" || !plan.insertion_point) {
     return {
       ...plan,
+      applied: false,
+      edited_file: null,
+      post_diagnostics: [],
+    };
+  }
+  if (plan.target_size?.is_large && !confirmLargeTarget) {
+    return {
+      ...plan,
+      status: "large_target_requires_confirmation",
       applied: false,
       edited_file: null,
       post_diagnostics: [],

@@ -1,0 +1,6 @@
+name: tsjig
+title: tsjig
+version: 'dev'
+start_page: ROOT:index.adoc
+nav:
+  - modules/ROOT/nav.adoc

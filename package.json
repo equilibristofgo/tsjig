@@ -4,11 +4,28 @@
   "description": "Deterministic Agent Harness & MCP Server for TypeScript / React / Vite (sibling of gojig)",
   "type": "module",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/equilibristofgo/tsjig.git"
+  },
+  "homepage": "https://github.com/equilibristofgo/tsjig#readme",
+  "bugs": {
+    "url": "https://github.com/equilibristofgo/tsjig/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist/src/",
+    "README.md",
+    "HISTORY.md"
+  ],
   "bin": {
     "tsjig": "./dist/src/cli/main.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
     "test": "npm run build && node --test dist/tests/*.test.js",
     "typecheck": "tsc --noEmit",
     "explain:html": "npm run build && node dist/src/cli/main.js --explain --explain-format=html --explain-out=harness.html",

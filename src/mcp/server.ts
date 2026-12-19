@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { fileURLToPath } from "node:url";
 import { planImpact } from "../agent/ast_inspector.js";
 import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
 import { analyzeTsCoverage } from "../agent/coverage.js";
@@ -11,9 +12,11 @@ import { explainHarness } from "../agent/explain.js";
 import { generateHumanBrief } from "../agent/human.js";
 import { initWorkspace } from "../agent/init_workspace.js";
 import { prepareVerifiedPR } from "../agent/pr_prep.js";
-import { analyzeReactMap, applyReactUIInsertion, planReactUIInsertion, renderReactMapMarkdown, searchReactUI } from "../agent/react_map.js";
+import { analyzeReactMap, applyReactUIInsertion, renderReactMapMarkdown, searchReactUI } from "../agent/react_map.js";
 import { searchRelativeCode } from "../agent/relative_search.js";
 import { addStyleRule, mineConventions, runVerificationLadder, snapshotBaseline } from "../agent/rules_engine.js";
+
+const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
 export interface RPCRequest {
   jsonrpc?: string;
@@ -50,8 +53,13 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
     },
     {
       name: "ts_init_workspace",
-      description: "[New Repo Quickstart: 0 Tokens] Bootstraps tsjig non-destructively: probes binaries, writes .roo/mcp.json (if absent), and generates .tsjig/repo-map.md.",
-      inputSchema: { type: "object", properties: {} },
+      description: "[New Repo Quickstart: 0 Tokens] Bootstraps tsjig non-destructively: configures Continue by default, optionally configures Roo Code, and generates .tsjig/repo-map.md.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          include_roo: { type: "boolean", description: "Also create .roo/mcp.json when true." },
+        },
+      },
     },
     {
       name: "ts_plan_impact",
@@ -80,8 +88,20 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
       },
     },
     {
+      name: "ts_suggest_react_simplifications",
+      description: "[React Simplification: Read-Only + Local SLM] Finds similar JSX shapes using the TypeScript AST, returning every bounded source occurrence with line/column and offsets plus overlap links. It can ask a local SLM for component extraction suggestions; never writes source files.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          target_component: { type: "string", description: "Exact React component name or source file (e.g. Dashboard or src/pages/Dashboard.tsx)." },
+          max_candidates: { type: "number", description: "Maximum repeated JSX candidates sent to the local SLM (default: 3, max: 5)." },
+        },
+        required: ["target_component"],
+      },
+    },
+    {
       name: "ts_plan_react_ui_insertion",
-      description: "[React UI Insertion Planner: Read-Only, 0 Tokens] Searches related UI patterns, resolves the exact target, and returns a JSX-AST insertion point with opening/closing container locations and marked source context. Refuses to suggest a point when target JSX has syntax errors; never edits files.",
+      description: "[React UI Insertion Planner + Refactor Preflight] Plans the insertion without writing. For large targets, returns size and all bounded AST-detected repeated JSX occurrences with source ranges and overlap links, so the host model can propose a focused refactor without loading the full file. No SLM call is made by this planner. Re-plan after any edit; malformed JSX is rejected.",
       inputSchema: {
         type: "object",
         properties: {
@@ -94,7 +114,7 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
     },
     {
       name: "ts_apply_react_ui_insertion",
-      description: "[React UI Insertion Editor: Writes File] Plans the JSX-AST insertion point, inserts the provided JSX snippet at the exact line/column with matching indentation, and validates TSX syntax before writing. Refuses to write if target or edited JSX has syntax errors.",
+      description: "[React UI Insertion Editor: Writes File] Applies and validates the planned JSX insertion. Refuses large targets unless confirm_large_target=true follows an explicit user choice, and refuses broken JSX.",
       inputSchema: {
         type: "object",
         properties: {
@@ -102,6 +122,7 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
           query: { type: "string", description: "UI behavior or existing pattern to search for (e.g. 'menú hamburguesa')." },
           snippet: { type: "string", description: "JSX snippet to insert at the planned insertion point." },
           limit: { type: "number", description: "Maximum related UI pattern matches (default: 5)." },
+          confirm_large_target: { type: "boolean", description: "Set true only after the user explicitly chooses to proceed without refactoring a large target." },
         },
         required: ["target_component", "query", "snippet"],
       },
@@ -264,6 +285,7 @@ const PHASE_TOOLS: Record<Exclude<MCPPhase, "all">, Set<string>> = {
     "ts_plan_impact",
     "ts_react_map",
     "ts_search_react_ui",
+    "ts_suggest_react_simplifications",
     "ts_plan_react_ui_insertion",
     "ts_ast_skeleton",
     "ts_search_relative_code",
@@ -384,7 +406,7 @@ export class TsjigMCPServer {
           "tsjig-design": `Use ts_plan_impact(goal="${String(pargs.goal || "")}") and ts_search_react_ui to locate the target component before editing.`,
           "tsjig-build": `Switch to build phase with ts_set_phase(phase="build"), apply edits${pargs.target ? ` on ${String(pargs.target)}` : ""}, and run ts_verify().`,
           "tsjig-delivery": `Switch to delivery phase with ts_set_phase(phase="delivery"), run ts_audit_contracts(), and prepare the PR${pargs.title ? ` titled "${String(pargs.title)}"` : ""} with ts_prepare_pr().`,
-          "tsjig-insert-ui": `1. Call ts_plan_react_ui_insertion(target_component="${String(pargs.target_component || "")}", query="${String(pargs.query || "")}")\n2. Switch to build phase if needed and call ts_apply_react_ui_insertion with the JSX snippet\n3. Add any missing recommended_imports and run ts_verify().`,
+          "tsjig-insert-ui": `1. Call ts_plan_react_ui_insertion(target_component="${String(pargs.target_component || "")}", query="${String(pargs.query || "")}").\n2. If preflight.requires_user_decision is true, show the measured size and refactor options, then wait for the user's choice. If they choose a refactor, change only that selected area and re-plan; if they choose to proceed, pass confirm_large_target=true to apply.\n3. Switch to build phase if needed, call ts_apply_react_ui_insertion with the JSX snippet, add recommended imports, and run ts_verify().`,
         };
         const text = promptTexts[pname];
         if (!text) {
@@ -441,7 +463,7 @@ export class TsjigMCPServer {
       case "ts_explain_harness":
         return explainHarness(ws, String(args.scope || "all"), String(args.format || "markdown"));
       case "ts_init_workspace":
-        return JSON.stringify(initWorkspace(ws), null, 2);
+        return JSON.stringify(initWorkspace(ws, { includeRoo: args.include_roo === true }), null, 2);
       case "ts_plan_impact":
         return JSON.stringify(planImpact(ws, String(args.goal || "")), null, 2);
       case "ts_react_map":
@@ -452,17 +474,45 @@ export class TsjigMCPServer {
           null,
           2,
         );
-      case "ts_plan_react_ui_insertion":
-        return JSON.stringify(
-          planReactUIInsertion(
+      case "ts_suggest_react_simplifications": {
+        const target = String(args.target_component || "");
+        const maxCandidates = Number(args.max_candidates || 3);
+        const cliEntry = path.resolve(moduleDir, "../cli/main.js");
+        const output = execFileSync(
+          process.execPath,
+          [
+            cliEntry,
+            "--react-simplify",
+            target,
+            "--react-simplify-limit",
+            String(maxCandidates),
+            "--workspace",
             ws,
-            String(args.target_component || ""),
-            String(args.query || ""),
-            Number(args.limit || 5),
-          ),
-          null,
-          2,
+          ],
+          { encoding: "utf-8", timeout: 300_000, env: process.env },
         );
+        return output.trim();
+      }
+      case "ts_plan_react_ui_insertion": {
+        const cliEntry = path.resolve(moduleDir, "../cli/main.js");
+        const output = execFileSync(
+          process.execPath,
+          [
+            cliEntry,
+            "--plan-react-ui-insertion",
+            "--target-component",
+            String(args.target_component || ""),
+            "--query",
+            String(args.query || ""),
+            "--limit",
+            String(args.limit || 5),
+            "--workspace",
+            ws,
+          ],
+          { encoding: "utf-8", timeout: 300_000, env: process.env },
+        );
+        return output.trim();
+      }
       case "ts_apply_react_ui_insertion":
         return JSON.stringify(
           applyReactUIInsertion(
@@ -471,6 +521,7 @@ export class TsjigMCPServer {
             String(args.query || ""),
             String(args.snippet || ""),
             Number(args.limit || 5),
+            args.confirm_large_target === true,
           ),
           null,
           2,
@@ -530,7 +581,7 @@ export class TsjigMCPServer {
       case "ts_doc_auto": {
         const outDir = String(args.out_dir || "docs");
         const moduleName = String(args.module_name || "ROOT");
-        const cliEntry = path.resolve(__dirname, "../cli/main.js");
+        const cliEntry = path.resolve(moduleDir, "../cli/main.js");
         const out = execFileSync(
           process.execPath,
           [cliEntry, "--doc-auto", "--workspace", ws, "--doc-out", outDir, "--doc-module", moduleName],

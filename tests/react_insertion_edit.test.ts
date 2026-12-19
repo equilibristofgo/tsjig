@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import ts from "typescript";
 import { applyReactUIInsertion, planReactUIInsertion, type ReactUIInsertionPoint } from "../src/agent/react_map.js";
+import { findCrossPageJSXDuplicates } from "../src/agent/react_simplify.js";
 import { TsjigMCPServer } from "../src/mcp/server.js";
 
 function withTempWorkspace(files: Record<string, string>, fn: (dir: string) => void): void {
@@ -255,4 +256,39 @@ test("TsjigMCPServer phase routing filters tools/list and emits notifications/to
   const buildNames = buildList.result.tools.map((t) => t.name);
   assert.ok(buildNames.includes("ts_apply_react_ui_insertion"));
   assert.ok(!buildNames.includes("ts_prepare_pr"));
+});
+
+test("findCrossPageJSXDuplicates detects shared JSX across pages and filters nested/opaque noise", () => {
+  const pageA = `import React from "react";
+export function PageA() {
+  return (
+    <section className="wrap">
+      <div className="card">
+        <h3>Title A</h3>
+        <p>Desc A</p>
+      </div>
+    </section>
+  );
+}
+`;
+  const pageB = `import React from "react";
+export function PageB() {
+  return (
+    <main className="wrap">
+      <div className="card">
+        <h3>Title B</h3>
+        <p>Desc B</p>
+      </div>
+    </main>
+  );
+}
+`;
+
+  withTempWorkspace({ "src/pages/PageA.tsx": pageA, "src/pages/PageB.tsx": pageB }, (dir) => {
+    const res = findCrossPageJSXDuplicates(dir, { minElements: 3 });
+    assert.equal(res.total_files_scanned, 2);
+    assert.equal(res.candidate_count, 1);
+    assert.equal(res.candidates[0]?.page_count, 2);
+    assert.equal(res.candidates[0]?.jsx_elements, 3);
+  });
 });

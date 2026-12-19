@@ -1,0 +1,6 @@
+* xref:index.adoc[Overview]
+* xref:src-agent.adoc[Module `src/agent`]
+* xref:src-mcp.adoc[Module `src/mcp`]
+* xref:src-cli.adoc[Module `src/cli`]
+* xref:glossary.adoc[Domain & UI Glossary]
+* xref:evidence.adoc[Verification & Evidence]

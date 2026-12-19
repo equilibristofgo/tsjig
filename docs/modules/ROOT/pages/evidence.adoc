@@ -1,0 +1,33 @@
+= tsjig — Verification & Evidence
+:tsjig-generated: true
+:toc:
+
+== Living Documentation Integrity (0 LLM Tokens)
+
+[cols="2,1,1,2,2", options="header"]
+|===
+| Slice | Status | Live AST Hash | Dead-Symbol Check | Last Verified (UTC)
+
+| xref:src-agent.adoc[`mod:src/agent`] | fresh | `b0966c60d6c2` | PASS (0 unknown symbols) | `2026-12-17 22:11:07`
+| xref:src-mcp.adoc[`mod:src/mcp`] | fresh | `0eb8d66eaa6f` | PASS (0 unknown symbols) | `2026-12-17 22:11:17`
+| xref:src-cli.adoc[`mod:src/cli`] | fresh | `1de372498af2` | PASS (0 unknown symbols) | `2026-12-17 22:11:26`
+|===
+
+== Documentation Telemetry (Tokens & Time)
+
+[cols="2,2,2,1,1,1", options="header"]
+|===
+| Phase / Slice | Mode | Model | Prompt Tok | Output Tok | Time
+
+| TypeScript AST + Antora Render | `deterministic` | `tsc Compiler API` | 0 | 0 | `<50ms`
+| `mod:src/agent` | `mcp-interview` | `host-llm` | 0 | 0 | —
+| `mod:src/mcp` | `mcp-interview` | `host-llm` | 0 | 0 | —
+| `mod:src/cli` | `mcp-interview` | `host-llm` | 0 | 0 | —
+| *Total* | — | — | *0* | *0* | *—*
+|===
+
+== Workspace Harness Signals
+
+* *tsconfig.json*: present
+* *Shrinking baseline*: none
+* *Exported symbols indexed*: 123 across 3 module(s)

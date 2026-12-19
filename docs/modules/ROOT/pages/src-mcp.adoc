@@ -1,0 +1,19 @@
+= Module `src/mcp`
+:tsjig-slice: mod:src/mcp
+:tsjig-ast-hash: 0eb8d66eaa6f
+:tsjig-status: fresh
+:toc:
+
+== Overview
+
+JSON-RPC 2.0 MCP stdio server exposing tsjig tools, phase-based context routing, and MCP prompts.
+
+== Architecture & Layer Boundaries
+
+`TsjigMCPServer` delegates tool execution to `src/agent` and filters `tools/list` dynamically by workflow phase (`design`, `build`, `delivery`, `all`), emitting `notifications/tools/list_changed`.
+
+== Testing & Verification Notes
+
+Tests verify 1-to-1 parity between `getMCPToolDefinitions` and the explain catalog, as well as phase switching via `TsjigMCPServer`.
+
+include::partial$src-mcp-facts.adoc[]

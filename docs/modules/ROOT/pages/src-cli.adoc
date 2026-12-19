@@ -1,0 +1,19 @@
+= Module `src/cli`
+:tsjig-slice: mod:src/cli
+:tsjig-ast-hash: 1de372498af2
+:tsjig-status: fresh
+:toc:
+
+== Overview
+
+CLI entry point for tsjig exposing workspace initialization, planning, React UI insertion, verification, living Antora docs, and the MCP stdio server.
+
+== Architecture & Layer Boundaries
+
+`src/cli` delegates analysis, verification, and documentation commands to `src/agent`, and launches `TsjigMCPServer` from `src/mcp` for `--serve-mcp` and `--list-tools`.
+
+== Testing & Verification Notes
+
+Tests verify that `formatCLIUsage` documents all flag groups in `CLI_FLAG_GROUPS`.
+
+include::partial$src-cli-facts.adoc[]

@@ -8,7 +8,7 @@ import { renderAntoraDocs, writeReactMapAntoraDocs } from "../src/agent/doc_anto
 import { commitDocSlice, nextDocSlice } from "../src/agent/doc_interview.js";
 import { defaultGuardrailRegistry, defaultToolCatalog, defaultWorkflowPlaybooks } from "../src/agent/explain.js";
 import { generateHumanBrief } from "../src/agent/human.js";
-import { initWorkspace } from "../src/agent/init_workspace.js";
+import { initWorkspace, resolveWorkspacePath } from "../src/agent/init_workspace.js";
 import { prepareVerifiedPR } from "../src/agent/pr_prep.js";
 import { analyzeReactMap, planReactUIInsertion, renderReactMapMarkdown, searchReactUI } from "../src/agent/react_map.js";
 import { searchRelativeCode } from "../src/agent/relative_search.js";
@@ -39,6 +39,14 @@ test("Double Lock: Guardrail registry and workflow playbooks are self-consistent
     assert.ok(w.cli_example.trim().length > 0, `playbook ${w.id} missing cli_example`);
     assert.ok(w.mcp_example.trim().length > 0, `playbook ${w.id} missing mcp_example`);
   }
+});
+
+test("Init expands a tilde workspace path instead of creating it under a literal ~ directory", () => {
+  assert.equal(
+    resolveWorkspacePath("~/workspace/example"),
+    path.join(os.homedir(), "workspace", "example"),
+  );
+  assert.equal(resolveWorkspacePath("~"), os.homedir());
 });
 
 test("Double Lock: CLI help documents all flag groups", () => {
@@ -379,7 +387,26 @@ export function Bad(x: any) {
 
   // Init + Human Workbench Brief + PR Gate blocking on secret
   const initRep = initWorkspace(dir);
-  assert.ok(initRep.created_files.includes(".roo/mcp.json"));
+  assert.ok(initRep.created_files.includes(".continue/mcpServers/tsjig.yaml"));
+  assert.ok(!initRep.created_files.includes(".roo/mcp.json"));
+  const continueConfig = fs.readFileSync(path.join(dir, ".continue", "mcpServers", "tsjig.yaml"), "utf-8");
+  assert.ok(continueConfig.includes(`- ${JSON.stringify(path.resolve(dir))}`));
+  assert.ok(continueConfig.includes("--serve-mcp"));
+  assert.ok(continueConfig.includes('command: npx'));
+  assert.ok(continueConfig.includes('"tsjig@1.0.0"'));
+  const rooRep = initWorkspace(dir, { includeRoo: true });
+  assert.ok(rooRep.created_files.includes(".roo/mcp.json"));
+  assert.ok(rooRep.preserved_files.includes(".continue/mcpServers/tsjig.yaml"));
+  const rooConfigPath = path.join(dir, ".roo", "mcp.json");
+  const rooConfig = JSON.parse(fs.readFileSync(rooConfigPath, "utf-8")) as {
+    mcpServers: { tsjig: { command: string; args: string[] } };
+  };
+  assert.equal(rooConfig.mcpServers.tsjig.command, "npx");
+  assert.ok(rooConfig.mcpServers.tsjig.args.includes("tsjig@1.0.0"));
+  const rooConfigBefore = fs.readFileSync(rooConfigPath, "utf-8");
+  const repeatedInit = initWorkspace(dir, { includeRoo: true });
+  assert.ok(repeatedInit.preserved_files.includes(".roo/mcp.json"));
+  assert.equal(fs.readFileSync(rooConfigPath, "utf-8"), rooConfigBefore);
   const brief = generateHumanBrief(dir, "Remove XSS in Bad");
   assert.ok(brief.markdown.includes("Human Workbench Context"));
 

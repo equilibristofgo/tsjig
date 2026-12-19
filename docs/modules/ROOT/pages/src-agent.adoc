@@ -1,0 +1,19 @@
+= Module `src/agent`
+:tsjig-slice: mod:src/agent
+:tsjig-ast-hash: b0966c60d6c2
+:tsjig-status: fresh
+:toc:
+
+== Overview
+
+Core deterministic harness engine for TypeScript/React: AST inspection, impact planning, React UI mapping and insertion, verification ladder, contracts audit, and living Antora documentation.
+
+== API Contracts & Runtime Validation
+
+`autoDocumentWorkspace` communicates with an external OpenAI-compatible SLM endpoint via `fetch`, while `validateDocAnswer` and `auditContracts` enforce AST symbol grounding, OpenAPI/AsyncAPI contract checks, and secret scanning.
+
+== Testing & Verification Notes
+
+Unit tests in `tests/` cover `planImpact`, `analyzeReactMap`, `planReactUIInsertion`, `applyReactUIInsertion`, `auditContracts`, `runVerificationLadder`, and `explainHarness`.
+
+include::partial$src-agent-facts.adoc[]

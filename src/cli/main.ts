@@ -9,9 +9,11 @@ import { autoDocumentWorkspace } from "../agent/doc_auto.js";
 import { commitDocSlice, DocAnswer, nextDocSlice } from "../agent/doc_interview.js";
 import { explainHarness } from "../agent/explain.js";
 import { generateHumanBrief } from "../agent/human.js";
-import { initWorkspace } from "../agent/init_workspace.js";
+import { initWorkspace, resolveWorkspacePath } from "../agent/init_workspace.js";
 import { prepareVerifiedPR } from "../agent/pr_prep.js";
 import { analyzeReactMap, applyReactUIInsertion, renderReactMapMarkdown, searchReactUI, writeReactMap } from "../agent/react_map.js";
+import { findCrossPageJSXDuplicates } from "../agent/react_simplify.js";
+import { planReactUIInsertionWithPreflight, suggestReactSimplifications } from "../agent/react_simplify.js";
 import { searchRelativeCode } from "../agent/relative_search.js";
 import { mineConventions, runVerificationLadder, snapshotBaseline } from "../agent/rules_engine.js";
 import { getMCPToolDefinitions, TsjigMCPServer } from "../mcp/server.js";
@@ -24,17 +26,23 @@ export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string
       { name: "--serve-mcp", usage: "Run tsjig as a JSON-RPC 2.0 MCP stdio server" },
       { name: "--mcp-phase", usage: "Initial MCP tool phase: design | build | delivery | all (default: all)" },
       { name: "--list-tools", usage: "List all MCP tools exposed by tsjig and their count (JSON)" },
-      { name: "--init", usage: "Bootstrap tsjig non-destructively (.roo/mcp.json + .tsjig/repo-map.md)" },
+      { name: "--init", usage: "Bootstrap tsjig non-destructively (.continue/mcpServers/tsjig.yaml + .tsjig/repo-map.md)" },
+      { name: "--init-roo", usage: "Also create .roo/mcp.json when used with --init" },
       { name: "--plan", usage: "Phase 1 read-only impact plan (pair with --goal)" },
       { name: "--goal", usage: "Goal string used with --plan or --human" },
       { name: "--react-map", usage: "Generate a compact page-to-component usage map" },
       { name: "--react-map-out", usage: "Write --react-map Markdown to a file path" },
+      { name: "--plan-react-ui-insertion", usage: "Plan a JSX insertion and run a large-target refactor preflight before any write" },
       { name: "--apply-react-ui-insertion", usage: "Insert --snippet into --target-component at its JSX-AST insertion point (requires --query, --snippet)" },
-      { name: "--target-component", usage: "Target React component name or file path for --apply-react-ui-insertion" },
-      { name: "--query", usage: "UI pattern search query for --apply-react-ui-insertion" },
+      { name: "--target-component", usage: "Target React component name or file path for UI insertion planning/apply" },
+      { name: "--query", usage: "UI pattern search query for insertion planning/apply" },
       { name: "--snippet", usage: "JSX snippet to insert for --apply-react-ui-insertion" },
+      { name: "--confirm-large-target", usage: "Explicitly allow --apply-react-ui-insertion on a large target after preflight" },
       { name: "--react-search", usage: "Search UI concepts and show matching components, routes, and adjacent components" },
       { name: "--react-search-limit", usage: "Maximum UI component search results (default: 5)" },
+      { name: "--simplify-global", usage: "Scan all React components/pages for repeated cross-file JSX subtrees (JSON)" },
+      { name: "--react-simplify", usage: "Analyze repeated/similar JSX in a component and request local SLM reuse suggestions (read-only)" },
+      { name: "--react-simplify-limit", usage: "Maximum repeated JSX candidates sent to the local SLM (default: 3)" },
       { name: "--human", usage: "Generate .tsjig_human_prompt.md with linked Human Workbench Context (0 tokens)" },
       { name: "--verify", usage: "Run Phase 3 Verification Ladder (tsc, eslint, .tsjig rules + baseline, unit tests)" },
       { name: "--coverage", usage: "Run Vitest coverage (0 tokens) and report total % plus lowest-covered TS/React files" },
@@ -123,7 +131,7 @@ async function run() {
     return;
   }
 
-  const ws = path.resolve(typeof args["--workspace"] === "string" ? args["--workspace"] : process.cwd());
+  const ws = resolveWorkspacePath(typeof args["--workspace"] === "string" ? args["--workspace"] : process.cwd());
 
   if (args["--serve-mcp"]) {
     const phase = typeof args["--mcp-phase"] === "string" ? args["--mcp-phase"] : undefined;
@@ -139,7 +147,7 @@ async function run() {
     return;
   }
   if (args["--init"]) {
-    console.log(JSON.stringify(initWorkspace(ws), null, 2));
+    console.log(JSON.stringify(initWorkspace(ws, { includeRoo: Boolean(args["--init-roo"]) }), null, 2));
     return;
   }
   if (args["--explain"]) {
@@ -161,6 +169,19 @@ async function run() {
     console.log(JSON.stringify(planImpact(ws, goal), null, 2));
     return;
   }
+  if (args["--plan-react-ui-insertion"]) {
+    const targetComponent = typeof args["--target-component"] === "string" ? args["--target-component"] : "";
+    const query = typeof args["--query"] === "string" ? args["--query"] : "";
+    const limit = typeof args["--limit"] === "string" ? Number(args["--limit"]) : 5;
+    if (!targetComponent || !query) {
+      console.error("--plan-react-ui-insertion requires --target-component and --query");
+      process.exitCode = 1;
+      return;
+    }
+    const plan = await planReactUIInsertionWithPreflight(ws, targetComponent, query, limit);
+    console.log(JSON.stringify(plan, null, 2));
+    return;
+  }
   if (args["--apply-react-ui-insertion"]) {
     const targetComponent = typeof args["--target-component"] === "string" ? args["--target-component"] : "";
     const query = typeof args["--query"] === "string" ? args["--query"] : "";
@@ -171,9 +192,21 @@ async function run() {
       process.exitCode = 1;
       return;
     }
-    const res = applyReactUIInsertion(ws, targetComponent, query, snippet, limit);
+    const res = applyReactUIInsertion(
+      ws,
+      targetComponent,
+      query,
+      snippet,
+      limit,
+      args["--confirm-large-target"] === true || args["--confirm-large-target"] === "true",
+    );
     console.log(JSON.stringify(res, null, 2));
     if (!res.applied) process.exitCode = 1;
+    return;
+  }
+  if (args["--simplify-global"]) {
+    const maxCandidates = typeof args["--limit"] === "string" ? Number(args["--limit"]) : 10;
+    console.log(JSON.stringify(findCrossPageJSXDuplicates(ws, { maxCandidates }), null, 2));
     return;
   }
   if (args["--react-map"]) {
@@ -190,6 +223,14 @@ async function run() {
       ? Number(args["--react-search-limit"])
       : 5;
     console.log(JSON.stringify(searchReactUI(ws, args["--react-search"], limit), null, 2));
+    return;
+  }
+  if (typeof args["--react-simplify"] === "string") {
+    const maxCandidates = typeof args["--react-simplify-limit"] === "string"
+      ? Number(args["--react-simplify-limit"])
+      : 3;
+    const report = await suggestReactSimplifications(ws, args["--react-simplify"], { maxCandidates });
+    console.log(JSON.stringify(report, null, 2));
     return;
   }
   if (args["--human"]) {

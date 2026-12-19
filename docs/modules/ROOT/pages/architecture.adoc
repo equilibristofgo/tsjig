@@ -1,0 +1,38 @@
+= tsjig Architecture & Design Approach
+:toc:
+
+== Overview: Deterministic Harness for Local 9B Models
+
+`tsjig` is built around a core principle: **small local LLMs (9B) should not burn context tokens exploring files blindly, guessing JSX insertion points, or debugging broken syntax**.
+
+To achieve this, `tsjig` separates deterministic static work (executed by the TypeScript Compiler API at **0 LLM tokens**) from creative code generation:
+
+1. **Engine Layer (`src/agent`)**:
+   * **AST Inspection & Impact Planning** (`ast_inspector.ts`, `react_map.ts`): indexes components, routes, props, and JSX trees; computes exact `(line, column)` insertion points; and validates TSX syntax in memory via `ts.transpileModule` before writing.
+   * **Verification Ladder** (`rules_engine.ts`, `contracts_audit.ts`): enforces style rules, shrinking baselines, OpenAPI/AsyncAPI contract checks, secret scanning, and unit tests.
+   * **Living Antora Docs** (`doc_interview.ts`, `doc_antora.ts`): keeps documentation synchronized with AST hashes (`ast_hash`) and rejects non-existent symbols via dead-symbol checks.
+2. **MCP Layer (`src/mcp`)**:
+   * Exposes tools over JSON-RPC 2.0 stdio and dynamically filters `tools/list` by workflow phase (`design`, `build`, `delivery`, `all`) using `ts_set_phase` and `notifications/tools/list_changed`, cutting schema token overhead for local models.
+3. **CLI Layer (`src/cli`)**:
+   * Exposes all workflows for terminal and CI usage (`--serve-mcp`, `--list-tools`, `--apply-react-ui-insertion`, `--doc-next`, `--verify`).
+
+== JSX Similarity Tree Traversal (Component Extraction)
+
+When a React component grows too large, `collectRepeatedJSX` in `src/agent/react_simplify.ts` traverses its AST to detect **structurally repeated JSX subtrees** and suggest reusable component extractions:
+
+1. **Scoped DFS Traversal**:
+   * `visit(body)` walks the target component's body (`getComponentBody`), stopping at nested component declarations (`isComponentDeclaration`).
+   * Only subtrees with at least 2 JSX elements (`countJSXElements(node) >= 2`) are considered, filtering out single-tag noise.
+2. **Structural Normalization (`jsxShapeSignature`)**:
+   * Each subtree is normalized into a shape signature that ignores concrete values:
+     ** Custom components (`^[A-Z]`) normalize to `$Component`; HTML tags (`div`, `button`, `span`, etc.) keep their tag name.
+     ** Attribute names are sorted alphabetically (spread attributes become `$spread`).
+     ** Literal text normalizes to `$text` and `{...}` expressions normalize to `$expression` (recursively preserving inner JSX signatures).
+   * Two blocks with different labels, handlers, or prop values—but identical structure—produce the exact same signature.
+3. **Impact-Based Ranking**:
+   * Nodes are grouped by `signature`, discarding singletons.
+   * Groups are ranked by `jsxElements * (occurrences - 1)`, prioritizing the largest subtrees that repeat most often.
+4. **Nesting Deduplication (`isNestedOneToOne`)**:
+   * If a child candidate is contained 1-to-1 inside an already selected parent candidate (e.g., a `<header>` inside a `<Card>` that is already marked for extraction), the child is skipped to avoid redundant suggestions.
+5. **Variation Analysis (`describeVariations`)**:
+   * Compares occurrences within each group to identify `varying_attributes`, `varying_components`, and `content_varies`, giving the LLM the exact list of props to parameterize when extracting the new component.

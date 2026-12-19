@@ -1,0 +1,256 @@
+= tsjig — Domain & UI Glossary
+:tsjig-generated: true
+:toc:
+
+Ubiquitous frontend/domain dictionary auto-built from TypeScript/React AST symbols (0 tokens) and verified interview terms.
+
+[glossary]
+== Glossary
+
+[[term-antorarenderoptions]]
+AntoraRenderOptions::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/doc_antora.ts#L16[`doc_antora.ts:16`,window=_blank]) — `export interface AntoraRenderOptions { 2 members }`
+
+[[term-autodocoptions]]
+AutoDocOptions::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/doc_auto.ts#L4[`doc_auto.ts:4`,window=_blank]) — `export interface AutoDocOptions { 5 members }`
+
+[[term-autodocsummary]]
+AutoDocSummary::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/doc_auto.ts#L12[`doc_auto.ts:12`,window=_blank]) — `export interface AutoDocSummary { 4 members }`
+
+[[term-baselineentry]]
+BaselineEntry::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/rules_engine.ts#L31[`rules_engine.ts:31`,window=_blank]) — `export interface BaselineEntry { 4 members }`
+
+[[term-baselinefile]]
+BaselineFile::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/rules_engine.ts#L38[`rules_engine.ts:38`,window=_blank]) — `export interface BaselineFile { 3 members }`
+
+[[term-contractauditfinding]]
+ContractAuditFinding::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/contracts_audit.ts#L8[`contracts_audit.ts:8`,window=_blank]) — `export interface ContractAuditFinding { 6 members }`
+
+[[term-contractauditreport]]
+ContractAuditReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/contracts_audit.ts#L17[`contracts_audit.ts:17`,window=_blank]) — `export interface ContractAuditReport { 7 members }`
+
+[[term-contractgenreport]]
+ContractGenReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/contracts_audit.ts#L35[`contracts_audit.ts:35`,window=_blank]) — `export interface ContractGenReport { 3 members }`
+
+[[term-contractgenstep]]
+ContractGenStep::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/contracts_audit.ts#L27[`contracts_audit.ts:27`,window=_blank]) — `export interface ContractGenStep { 5 members }`
+
+[[term-conventionproposal]]
+ConventionProposal::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/rules_engine.ts#L44[`rules_engine.ts:44`,window=_blank]) — `export interface ConventionProposal { 8 members }`
+
+[[term-docanswer]]
+DocAnswer::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/doc_interview.ts#L16[`doc_interview.ts:16`,window=_blank]) — `export interface DocAnswer { 8 members }`
+
+[[term-docnextreport]]
+DocNextReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/doc_interview.ts#L41[`doc_interview.ts:41`,window=_blank]) — `export interface DocNextReport { 7 members }`
+
+[[term-docquestion]]
+DocQuestion::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/ast_inspector.ts#L33[`ast_inspector.ts:33`,window=_blank]) — `export interface DocQuestion { 4 members }`
+
+[[term-docslice]]
+DocSlice::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/ast_inspector.ts#L40[`ast_inspector.ts:40`,window=_blank]) — `export interface DocSlice { 16 members }`
+
+[[term-docslicerecord]]
+DocSliceRecord::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/doc_interview.ts#L27[`doc_interview.ts:27`,window=_blank]) — `export interface DocSliceRecord { 5 members }`
+
+[[term-docslicetelemetry]]
+DocSliceTelemetry::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/doc_interview.ts#L8[`doc_interview.ts:8`,window=_blank]) — `export interface DocSliceTelemetry { 5 members }`
+
+[[term-docstate]]
+DocState::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/doc_interview.ts#L35[`doc_interview.ts:35`,window=_blank]) — `export interface DocState { 3 members }`
+
+[[term-docsymbol]]
+DocSymbol::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/ast_inspector.ts#L6[`ast_inspector.ts:6`,window=_blank]) — `export interface DocSymbol { 6 members }`
+
+[[term-doctrait]]
+DocTrait::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/ast_inspector.ts#L15[`ast_inspector.ts:15`,window=_blank]) — `export interface DocTrait { 4 members }`
+
+[[term-guardrailspec]]
+GuardrailSpec::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/explain.ts#L10[`explain.ts:10`,window=_blank]) — `export interface GuardrailSpec { 11 members }`
+
+[[term-guardrailstatus]]
+GuardrailStatus::
+_[type]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/explain.ts#L8[`explain.ts:8`,window=_blank]) — `export type GuardrailStatus = "active" \| "inactive" \| "degraded" \| "on-demand"`
+
+[[term-harnessphase]]
+HarnessPhase::
+_[type]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/explain.ts#L7[`explain.ts:7`,window=_blank]) — `export type HarnessPhase = "Phase 1: Plan" \| "Phase 2: Apply" \| "Phase 3: Verify" \| "Phase 4: Deliver" \| "Cross-Cutting"`
+
+[[term-harnessreport]]
+HarnessReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/explain.ts#L39[`explain.ts:39`,window=_blank]) — `export interface HarnessReport { 9 members }`
+
+[[term-impactplan]]
+ImpactPlan::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/ast_inspector.ts#L60[`ast_inspector.ts:60`,window=_blank]) — `export interface ImpactPlan { 6 members }`
+
+[[term-initworkspacereport]]
+InitWorkspaceReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/init_workspace.ts#L7[`init_workspace.ts:7`,window=_blank]) — `export interface InitWorkspaceReport { 5 members }`
+
+[[term-mcpphase]]
+MCPPhase::
+_[type]_ in xref:src-mcp.adoc[`src/mcp`] (https://github.com/equilibristofgo/tsjig/blob/main/src/mcp/server.ts#L273[`server.ts:273`,window=_blank]) — `export type MCPPhase = "all" \| "design" \| "build" \| "delivery"`
+
+[[term-mcptooldef]]
+MCPToolDef::
+_[interface]_ in xref:src-mcp.adoc[`src/mcp`] (https://github.com/equilibristofgo/tsjig/blob/main/src/mcp/server.ts#L35[`server.ts:35`,window=_blank]) — `export interface MCPToolDef { 3 members }`
+
+[[term-prprepreport]]
+PRPrepReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/pr_prep.ts#L8[`pr_prep.ts:8`,window=_blank]) — `export interface PRPrepReport { 12 members }`
+
+[[term-reactjsxoccurrence]]
+ReactJSXOccurrence::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_simplify.ts#L13[`react_simplify.ts:13`,window=_blank]) — `export interface ReactJSXOccurrence { 8 members }`
+
+[[term-reactjsxreusecandidate]]
+ReactJSXReuseCandidate::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_simplify.ts#L24[`react_simplify.ts:24`,window=_blank]) — `export interface ReactJSXReuseCandidate { 8 members }`
+
+[[term-reactmapcomponent]]
+ReactMapComponent::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L6[`react_map.ts:6`,window=_blank]) — `export interface ReactMapComponent { 3 members }`
+
+[[term-reactmapcomponentdetail]]
+ReactMapComponentDetail::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L49[`react_map.ts:49`,window=_blank]) — `export interface ReactMapComponentDetail { 6 members }`
+
+[[term-reactmapcomponentedge]]
+ReactMapComponentEdge::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L27[`react_map.ts:27`,window=_blank]) — `export interface ReactMapComponentEdge { 2 members }`
+
+[[term-reactmapjsxnode]]
+ReactMapJSXNode::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L32[`react_map.ts:32`,window=_blank]) — `export interface ReactMapJSXNode { 8 members }`
+
+[[term-reactmappage]]
+ReactMapPage::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L12[`react_map.ts:12`,window=_blank]) — `export interface ReactMapPage { 7 members }`
+
+[[term-reactmapreport]]
+ReactMapReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L121[`react_map.ts:121`,window=_blank]) — `export interface ReactMapReport { 8 members }`
+
+[[term-reactmapselector]]
+ReactMapSelector::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L43[`react_map.ts:43`,window=_blank]) — `export interface ReactMapSelector { 3 members }`
+
+[[term-reactmapsharedcomponent]]
+ReactMapSharedComponent::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L22[`react_map.ts:22`,window=_blank]) — `export interface ReactMapSharedComponent { 2 members }`
+
+[[term-reactsimplificationreport]]
+ReactSimplificationReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_simplify.ts#L43[`react_simplify.ts:43`,window=_blank]) — `export interface ReactSimplificationReport { 6 members }`
+
+[[term-reactsimplificationsuggestion]]
+ReactSimplificationSuggestion::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_simplify.ts#L35[`react_simplify.ts:35`,window=_blank]) — `export interface ReactSimplificationSuggestion { 5 members }`
+
+[[term-reacttargetsizeassessment]]
+ReactTargetSizeAssessment::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L75[`react_map.ts:75`,window=_blank]) — `export interface ReactTargetSizeAssessment { 6 members }`
+
+[[term-reactuiinsertionapplyresult]]
+ReactUIInsertionApplyResult::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L1135[`react_map.ts:1135`,window=_blank]) — `export interface ReactUIInsertionApplyResult { 4 members }`
+
+[[term-reactuiinsertionplan]]
+ReactUIInsertionPlan::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L84[`react_map.ts:84`,window=_blank]) — `export interface ReactUIInsertionPlan { 12 members }`
+
+[[term-reactuiinsertionpoint]]
+ReactUIInsertionPoint::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L64[`react_map.ts:64`,window=_blank]) — `export interface ReactUIInsertionPoint { 8 members }`
+
+[[term-reactuiinsertionpreflightplan]]
+ReactUIInsertionPreflightPlan::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_simplify.ts#L528[`react_simplify.ts:528`,window=_blank]) — `export interface ReactUIInsertionPreflightPlan { 1 members }`
+
+[[term-reactuisearchmatch]]
+ReactUISearchMatch::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L104[`react_map.ts:104`,window=_blank]) — `export interface ReactUISearchMatch { 6 members }`
+
+[[term-reactuisearchneighbor]]
+ReactUISearchNeighbor::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L58[`react_map.ts:58`,window=_blank]) — `export interface ReactUISearchNeighbor { 3 members }`
+
+[[term-reactuisearchresult]]
+ReactUISearchResult::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/react_map.ts#L113[`react_map.ts:113`,window=_blank]) — `export interface ReactUISearchResult { 5 members }`
+
+[[term-receiptentry]]
+ReceiptEntry::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/rules_engine.ts#L55[`rules_engine.ts:55`,window=_blank]) — `export interface ReceiptEntry { 4 members }`
+
+[[term-relativesearchresult]]
+RelativeSearchResult::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/relative_search.ts#L22[`relative_search.ts:22`,window=_blank]) — `export interface RelativeSearchResult { 6 members }`
+
+[[term-rpcrequest]]
+RPCRequest::
+_[interface]_ in xref:src-mcp.adoc[`src/mcp`] (https://github.com/equilibristofgo/tsjig/blob/main/src/mcp/server.ts#L21[`server.ts:21`,window=_blank]) — `export interface RPCRequest { 4 members }`
+
+[[term-rpcresponse]]
+RPCResponse::
+_[interface]_ in xref:src-mcp.adoc[`src/mcp`] (https://github.com/equilibristofgo/tsjig/blob/main/src/mcp/server.ts#L28[`server.ts:28`,window=_blank]) — `export interface RPCResponse { 4 members }`
+
+[[term-ruleviolation]]
+RuleViolation::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/rules_engine.ts#L21[`rules_engine.ts:21`,window=_blank]) — `export interface RuleViolation { 7 members }`
+
+[[term-searchchunk]]
+SearchChunk::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/relative_search.ts#L5[`relative_search.ts:5`,window=_blank]) — `export interface SearchChunk { 9 members }`
+
+[[term-searchmatch]]
+SearchMatch::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/relative_search.ts#L17[`relative_search.ts:17`,window=_blank]) — `export interface SearchMatch { 2 members }`
+
+[[term-stylerulespec]]
+StyleRuleSpec::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/rules_engine.ts#L8[`rules_engine.ts:8`,window=_blank]) — `export interface StyleRuleSpec { 10 members }`
+
+[[term-toolcatalogentry]]
+ToolCatalogEntry::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/explain.ts#L24[`explain.ts:24`,window=_blank]) — `export interface ToolCatalogEntry { 3 members }`
+
+[[term-tscoveragereport]]
+TsCoverageReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/coverage.ts#L13[`coverage.ts:13`,window=_blank]) — `export interface TsCoverageReport { 8 members }`
+
+[[term-tsfilecoverage]]
+TsFileCoverage::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/coverage.ts#L5[`coverage.ts:5`,window=_blank]) — `export interface TsFileCoverage { 5 members }`
+
+[[term-tsjigmcpserver]]
+TsjigMCPServer::
+_[class]_ in xref:src-mcp.adoc[`src/mcp`] (https://github.com/equilibristofgo/tsjig/blob/main/src/mcp/server.ts#L319[`server.ts:319`,window=_blank]) — `export class TsjigMCPServer`
+
+[[term-verificationreport]]
+VerificationReport::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/rules_engine.ts#L62[`rules_engine.ts:62`,window=_blank]) — `export interface VerificationReport { 7 members }`
+
+[[term-workflowplaybook]]
+WorkflowPlaybook::
+_[interface]_ in xref:src-agent.adoc[`src/agent`] (https://github.com/equilibristofgo/tsjig/blob/main/src/agent/explain.ts#L30[`explain.ts:30`,window=_blank]) — `export interface WorkflowPlaybook { 6 members }`

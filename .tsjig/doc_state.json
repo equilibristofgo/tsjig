@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "workspace_name": "tsjig",
+  "slices": {
+    "mod:src/agent": {
+      "slice_id": "mod:src/agent",
+      "module_name": "agent",
+      "rel_dir": "src/agent",
+      "ast_hash": "b0966c60d6c2",
+      "answer": {
+        "slice_id": "mod:src/agent",
+        "ast_hash": "b0966c60d6c2",
+        "summary": "Core deterministic harness engine for TypeScript/React: AST inspection, impact planning, React UI mapping and insertion, verification ladder, contracts audit, and living Antora documentation.",
+        "answers": {
+          "purpose": "`src/agent` owns the core static analysis, React UI AST mapping/insertion, verification ladder, and living documentation workflows, exposing `planImpact`, `analyzeReactMap`, `runVerificationLadder`, `explainHarness`, and `commitDocSlice`.",
+          "contracts_and_validation": "`autoDocumentWorkspace` communicates with an external OpenAI-compatible SLM endpoint via `fetch`, while `validateDocAnswer` and `auditContracts` enforce AST symbol grounding, OpenAPI/AsyncAPI contract checks, and secret scanning.",
+          "testing_notes": "Unit tests in `tests/` cover `planImpact`, `analyzeReactMap`, `planReactUIInsertion`, `applyReactUIInsertion`, `auditContracts`, `runVerificationLadder`, and `explainHarness`."
+        },
+        "updated_at": "2026-12-17T22:11:07.578Z"
+      }
+    },
+    "mod:src/mcp": {
+      "slice_id": "mod:src/mcp",
+      "module_name": "mcp",
+      "rel_dir": "src/mcp",
+      "ast_hash": "0eb8d66eaa6f",
+      "answer": {
+        "slice_id": "mod:src/mcp",
+        "ast_hash": "0eb8d66eaa6f",
+        "summary": "JSON-RPC 2.0 MCP stdio server exposing tsjig tools, phase-based context routing, and MCP prompts.",
+        "answers": {
+          "purpose": "`src/mcp` implements the Model Context Protocol stdio server, exporting `TsjigMCPServer`, `getMCPToolDefinitions`, and `normalizeMCPPhase`.",
+          "architecture": "`TsjigMCPServer` delegates tool execution to `src/agent` and filters `tools/list` dynamically by workflow phase (`design`, `build`, `delivery`, `all`), emitting `notifications/tools/list_changed`.",
+          "testing_notes": "Tests verify 1-to-1 parity between `getMCPToolDefinitions` and the explain catalog, as well as phase switching via `TsjigMCPServer`."
+        },
+        "updated_at": "2026-12-17T22:11:17.402Z"
+      }
+    },
+    "mod:src/cli": {
+      "slice_id": "mod:src/cli",
+      "module_name": "cli",
+      "rel_dir": "src/cli",
+      "ast_hash": "1de372498af2",
+      "answer": {
+        "slice_id": "mod:src/cli",
+        "ast_hash": "1de372498af2",
+        "summary": "CLI entry point for tsjig exposing workspace initialization, planning, React UI insertion, verification, living Antora docs, and the MCP stdio server.",
+        "answers": {
+          "purpose": "`src/cli` parses command-line flags and dispatches tsjig workflows, exporting `CLI_FLAG_GROUPS` and `formatCLIUsage`.",
+          "architecture": "`src/cli` delegates analysis, verification, and documentation commands to `src/agent`, and launches `TsjigMCPServer` from `src/mcp` for `--serve-mcp` and `--list-tools`.",
+          "testing_notes": "Tests verify that `formatCLIUsage` documents all flag groups in `CLI_FLAG_GROUPS`."
+        },
+        "updated_at": "2026-12-17T22:11:26.666Z"
+      }
+    }
+  }
+}
