@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { planImpact } from "../agent/ast_inspector.js";
 import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
 import { analyzeTsCoverage } from "../agent/coverage.js";
@@ -8,6 +9,7 @@ import { renderAntoraDocs, writeReactMapAntoraDocs } from "../agent/doc_antora.j
 import { autoDocumentWorkspace } from "../agent/doc_auto.js";
 import { commitDocSlice, DocAnswer, nextDocSlice } from "../agent/doc_interview.js";
 import { explainHarness } from "../agent/explain.js";
+import { analyzeHTMLTagMap, renderHTMLTagMapMarkdown, searchHTMLUI } from "../agent/html_tag_map.js";
 import { generateHumanBrief } from "../agent/human.js";
 import { initWorkspace, resolveWorkspacePath } from "../agent/init_workspace.js";
 import { prepareVerifiedPR } from "../agent/pr_prep.js";
@@ -28,6 +30,7 @@ export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string
       { name: "--list-tools", usage: "List all MCP tools exposed by tsjig and their count (JSON)" },
       { name: "--init", usage: "Bootstrap tsjig non-destructively (.continue/mcpServers/tsjig.yaml + .tsjig/repo-map.md)" },
       { name: "--init-roo", usage: "Also create .roo/mcp.json when used with --init" },
+      { name: "--init-local", usage: "Use this local tsjig checkout in generated MCP configs instead of npx" },
       { name: "--plan", usage: "Phase 1 read-only impact plan (pair with --goal)" },
       { name: "--goal", usage: "Goal string used with --plan or --human" },
       { name: "--react-map", usage: "Generate a compact page-to-component usage map" },
@@ -40,6 +43,10 @@ export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string
       { name: "--confirm-large-target", usage: "Explicitly allow --apply-react-ui-insertion on a large target after preflight" },
       { name: "--react-search", usage: "Search UI concepts and show matching components, routes, and adjacent components" },
       { name: "--react-search-limit", usage: "Maximum UI component search results (default: 5)" },
+      { name: "--html-tag-map", usage: "Map HTML pages and template tag trees, attributes, and linked assets" },
+      { name: "--html-tag-map-out", usage: "Write --html-tag-map Markdown to a file path" },
+      { name: "--html-search", usage: "Search vanilla HTML pages and templates by tag, ID, class, label, CSS selector, or asset" },
+      { name: "--html-search-limit", usage: "Maximum HTML UI search results (default: 5)" },
       { name: "--simplify-global", usage: "Scan all React components/pages for repeated cross-file JSX subtrees (JSON)" },
       { name: "--react-simplify", usage: "Analyze repeated/similar JSX in a component and request local SLM reuse suggestions (read-only)" },
       { name: "--react-simplify-limit", usage: "Maximum repeated JSX candidates sent to the local SLM (default: 3)" },
@@ -55,10 +62,12 @@ export const CLI_FLAG_GROUPS: Array<{ title: string; flags: Array<{ name: string
       { name: "--explain-scope", usage: "Scope: all | pipeline | workspace | workflows" },
       { name: "--explain-format", usage: "Format: markdown | compact | json | mermaid | html" },
       { name: "--explain-out", usage: "Write --explain output to file path (e.g. harness.html)" },
-      { name: "--doc-next", usage: "Output next missing/stale TS/React module slice + questions as JSON" },
+      { name: "--doc-next", usage: "Output next missing/stale JavaScript/TypeScript/HTML/CSS module slice + questions as JSON" },
       { name: "--doc-commit", usage: "Validate and commit DocAnswer JSON (or @file.json) and render Antora docs" },
       { name: "--doc-auto", usage: "Batch-document all missing/stale modules via SLM_ENDPOINT (JSON-constrained) and render Antora docs" },
-      { name: "--doc-render", usage: "Regenerate Antora partials, glossary, rules, nav, and index (0 tokens)" },
+      { name: "--doc-max-slices", usage: "Maximum missing/stale modules to document in this run (default: all)" },
+      { name: "--doc-request-timeout-ms", usage: "Optional timeout for each local SLM request in --doc-auto" },
+      { name: "--doc-render", usage: "Regenerate Antora pages, nav, references to existing docs/tutorial media, glossary, and index (0 tokens)" },
       { name: "--react-map-antora", usage: "Write the React map and module nav; preserve an existing antora.yml" },
       { name: "--doc-out", usage: "Output Antora directory relative to workspace (default: docs)" },
       { name: "--doc-module", usage: "Antora module name (default: ROOT; use e.g. tech for existing Antora repos)" },
@@ -100,6 +109,7 @@ export function formatCLIUsage(): string {
   }
   lines.push("Environment:");
   lines.push("  MCP_WIRE_LOG                 Optional path to log raw MCP JSON-RPC stdio traffic");
+  lines.push("  TSJIG_DIAGNOSTIC_LOG         Optional path for sanitized MCP and documentation diagnostics (JSONL)");
   return lines.join("\n");
 }
 
@@ -147,7 +157,14 @@ async function run() {
     return;
   }
   if (args["--init"]) {
-    console.log(JSON.stringify(initWorkspace(ws, { includeRoo: Boolean(args["--init-roo"]) }), null, 2));
+    console.log(JSON.stringify(
+      initWorkspace(ws, {
+        includeRoo: Boolean(args["--init-roo"]),
+        cliScriptPath: args["--init-local"] ? fileURLToPath(import.meta.url) : undefined,
+      }),
+      null,
+      2,
+    ));
     return;
   }
   if (args["--explain"]) {
@@ -225,6 +242,26 @@ async function run() {
     console.log(JSON.stringify(searchReactUI(ws, args["--react-search"], limit), null, 2));
     return;
   }
+  if (args["--html-tag-map"]) {
+    const report = analyzeHTMLTagMap(ws);
+    const markdown = renderHTMLTagMapMarkdown(report);
+    if (typeof args["--html-tag-map-out"] === "string") {
+      const outPath = path.resolve(ws, args["--html-tag-map-out"]);
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, markdown, "utf-8");
+      console.log(`✅ Wrote HTML tag map to ${path.relative(ws, outPath) || path.basename(outPath)}`);
+    } else {
+      console.log(markdown);
+    }
+    return;
+  }
+  if (typeof args["--html-search"] === "string") {
+    const limit = typeof args["--html-search-limit"] === "string"
+      ? Number(args["--html-search-limit"])
+      : 5;
+    console.log(JSON.stringify(searchHTMLUI(ws, args["--html-search"], limit), null, 2));
+    return;
+  }
   if (typeof args["--react-simplify"] === "string") {
     const maxCandidates = typeof args["--react-simplify-limit"] === "string"
       ? Number(args["--react-simplify-limit"])
@@ -268,9 +305,15 @@ async function run() {
   if (args["--doc-auto"]) {
     const outDir = typeof args["--doc-out"] === "string" ? args["--doc-out"] : "docs";
     const moduleName = typeof args["--doc-module"] === "string" ? args["--doc-module"] : "ROOT";
-    const summary = await autoDocumentWorkspace(ws, { outDir, moduleName });
+    const maxSlices = typeof args["--doc-max-slices"] === "string" ? Number(args["--doc-max-slices"]) : undefined;
+    const requestTimeoutMs = typeof args["--doc-request-timeout-ms"] === "string"
+      ? Number(args["--doc-request-timeout-ms"])
+      : undefined;
+    const summary = await autoDocumentWorkspace(ws, { outDir, moduleName, maxSlices, requestTimeoutMs });
     console.log(
-      `✅ [DOC-AUTO] Documented ${summary.documentedCount}/${summary.totalSlices} module(s) in ${(summary.elapsedMs / 1000).toFixed(1)}s and rendered ${summary.renderedFiles.length} Antora file(s) in ${outDir}/modules/${moduleName}`
+      summary.pendingSlices > 0
+        ? `✅ [DOC-AUTO] Documented ${summary.documentedCount} module(s); pending ${summary.pendingSlices}/${summary.totalSlices}. Antora rendering deferred until all slices are fresh.`
+        : `✅ [DOC-AUTO] Documented ${summary.documentedCount}/${summary.totalSlices} module(s); pending 0/${summary.totalSlices}. In ${(summary.elapsedMs / 1000).toFixed(1)}s, rendered ${summary.renderedFiles.length} Antora file(s) in ${outDir}/modules/${moduleName}`
     );
     return;
   }

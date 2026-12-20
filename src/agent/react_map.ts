@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { isTestFileName, walkWorkspaceTSFiles } from "./ast_inspector.js";
+import { isTestFileName, walkWorkspaceSourceFiles } from "./ast_inspector.js";
 
 export interface ReactMapComponent {
   name: string;
@@ -465,8 +465,9 @@ function exportedDefaultComponent(
 
 export function analyzeReactMap(workspaceDir: string): ReactMapReport {
   const root = path.resolve(workspaceDir);
-  const files = [...walkWorkspaceTSFiles(root).values()]
+  const files = [...walkWorkspaceSourceFiles(root).values()]
     .flat()
+    .filter((file) => /\.(?:ts|tsx|js|jsx)$/i.test(file) && !file.endsWith(".d.ts"))
     .filter((file) => !isTestFileName(path.basename(file)))
     .sort();
   const options = readCompilerOptions(root);

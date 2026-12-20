@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import postcss from "postcss";
+import { parse as parseHTML } from "parse5";
 import ts from "typescript";
 
 export interface DocSymbol {
   name: string;
-  kind: "component" | "hook" | "function" | "class" | "interface" | "type" | "enum" | "zod_schema" | "const";
+  kind: "component" | "hook" | "function" | "class" | "interface" | "type" | "enum" | "zod_schema" | "const" | "page" | "stylesheet";
   signature: string;
   file: string;
   line: number;
@@ -25,7 +27,10 @@ export interface DocTrait {
     | "security"
     | "docs"
     | "testing"
-    | "architecture";
+    | "architecture"
+    | "markup"
+    | "styles"
+    | "vanilla_js";
   summary: string;
   evidence?: string;
 }
@@ -82,14 +87,17 @@ const SKIP_DIRS = new Set([
 ]);
 
 export function isTestFileName(name: string): boolean {
-  return /\.(test|spec)\.(ts|tsx|js|jsx)$/.test(name) || name.endsWith(".d.ts");
+  return /(?:^test[-_]|(?:^|\.)(?:test|spec)\.)/.test(name) && /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(name) ||
+    name.endsWith(".d.ts");
 }
 
 export function isSourceFileName(name: string): boolean {
-  return /\.(ts|tsx)$/.test(name) && !name.endsWith(".d.ts");
+  return /\.(ts|tsx|js|jsx|mjs|cjs|html|css)$/i.test(name) &&
+    !name.endsWith(".d.ts") &&
+    !/\.min\.(?:js|jsx|css)$/i.test(name);
 }
 
-export function walkWorkspaceTSFiles(workspaceDir: string, includeSandboxes = false): Map<string, string[]> {
+export function walkWorkspaceSourceFiles(workspaceDir: string, includeSandboxes = false): Map<string, string[]> {
   const absRoot = path.resolve(workspaceDir);
   const dirs = new Map<string, string[]>();
 
@@ -118,6 +126,16 @@ export function walkWorkspaceTSFiles(workspaceDir: string, includeSandboxes = fa
   visit(absRoot);
   for (const [, files] of dirs) {
     files.sort();
+  }
+  return dirs;
+}
+
+export function walkWorkspaceTSFiles(workspaceDir: string, includeSandboxes = false): Map<string, string[]> {
+  const dirs = walkWorkspaceSourceFiles(workspaceDir, includeSandboxes);
+  for (const [dir, files] of dirs) {
+    const typescriptFiles = files.filter((file) => /\.(?:ts|tsx)$/i.test(file) && !file.endsWith(".d.ts"));
+    if (typescriptFiles.length > 0) dirs.set(dir, typescriptFiles);
+    else dirs.delete(dir);
   }
   return dirs;
 }
@@ -167,6 +185,129 @@ function cleanSig(text: string, maxLen = 140): string {
   return oneLine.length > maxLen ? oneLine.slice(0, maxLen - 3) + "..." : oneLine;
 }
 
+interface ParsedHTMLNode {
+  nodeName?: string;
+  tagName?: string;
+  value?: string;
+  attrs?: Array<{ name: string; value: string }>;
+  childNodes?: ParsedHTMLNode[];
+}
+
+function isLocalSourceReference(value: string): boolean {
+  const ref = value.trim();
+  return Boolean(ref) &&
+    !ref.startsWith("#") &&
+    !ref.startsWith("//") &&
+    !/^(?:[a-z][a-z0-9+.-]*:)/i.test(ref);
+}
+
+function inspectHTML(content: string): {
+  tags: string[];
+  ids: string[];
+  classes: string[];
+  sources: string[];
+  title: string;
+  inlineScripts: string[];
+  inlineStyles: string[];
+} {
+  const document = parseHTML(content) as ParsedHTMLNode;
+  const tags = new Set<string>();
+  const ids = new Set<string>();
+  const classes = new Set<string>();
+  const sources = new Set<string>();
+  const inlineScripts: string[] = [];
+  const inlineStyles: string[] = [];
+  let title = "";
+  let inTitle = false;
+  let captureInline: "script" | "style" | undefined;
+
+  const visit = (node: ParsedHTMLNode): void => {
+    let previousCapture = captureInline;
+    if (node.tagName) {
+      tags.add(node.tagName);
+      if (node.tagName === "title") inTitle = true;
+      const attrs = new Map((node.attrs ?? []).map((attr) => [attr.name, attr.value]));
+      const id = attrs.get("id");
+      if (id) ids.add(id);
+      for (const className of (attrs.get("class") ?? "").split(/\s+/).filter(Boolean)) classes.add(className);
+      const type = (attrs.get("type") ?? "").trim().toLowerCase();
+
+      const rel = (attrs.get("rel") ?? "").toLowerCase().split(/\s+/);
+      const ref = node.tagName === "script"
+        ? attrs.get("src")
+        : node.tagName === "link" && rel.includes("stylesheet")
+          ? attrs.get("href")
+          : undefined;
+      if (
+        node.tagName === "script" &&
+        !attrs.has("src") &&
+        (!type || ["module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript"].includes(type))
+      ) {
+        captureInline = "script";
+      }
+      if (node.tagName === "style" && (!type || type === "text/css")) captureInline = "style";
+      if (ref && isLocalSourceReference(ref) && /\.(?:js|jsx|mjs|cjs|css)(?:[?#].*)?$/i.test(ref)) {
+        sources.add(ref.split(/[?#]/, 1)[0]);
+      }
+    } else if (node.nodeName === "#text" && node.value) {
+      if (inTitle) title += node.value;
+      if (captureInline === "script" && node.value.trim()) inlineScripts.push(node.value.trim());
+      if (captureInline === "style" && node.value.trim()) inlineStyles.push(node.value.trim());
+    }
+
+    for (const child of node.childNodes ?? []) visit(child);
+    if (node.tagName === "title") inTitle = false;
+    captureInline = previousCapture;
+  };
+  visit(document);
+  return {
+    tags: [...tags].sort(),
+    ids: [...ids].sort(),
+    classes: [...classes].sort(),
+    sources: [...sources].sort(),
+    title: title.replace(/\s+/g, " ").trim(),
+    inlineScripts,
+    inlineStyles,
+  };
+}
+
+function inspectCSS(content: string, filename: string): {
+  selectors: string[];
+  properties: string[];
+  media: string[];
+  imports: string[];
+} {
+  const root = postcss.parse(content, { from: filename });
+  const selectors = new Set<string>();
+  const properties = new Set<string>();
+  const media = new Set<string>();
+  const imports = new Set<string>();
+
+  root.walkRules((rule) => {
+    for (const selector of rule.selectors ?? []) {
+      selectors.add(selector.trim());
+    }
+  });
+  root.walkDecls((decl) => {
+    properties.add(decl.prop);
+  });
+  root.walkAtRules("media", (rule) => {
+    media.add(rule.params.trim());
+  });
+  root.walkAtRules("import", (rule) => {
+    const ref = rule.params.match(/^(?:url\(\s*)?["']?([^"')\s]+)["']?\s*\)?/i)?.[1];
+    if (ref && isLocalSourceReference(ref) && /\.css(?:[?#].*)?$/i.test(ref)) {
+      imports.add(ref.split(/[?#]/, 1)[0]);
+    }
+  });
+  return {
+    selectors: [...selectors].sort(),
+    properties: [...properties].sort(),
+    media: [...media].sort(),
+    imports: [...imports].sort(),
+  };
+}
+
 export function inspectDirectorySlice(absRoot: string, dir: string, files: string[]): DocSlice {
   const relDirRaw = path.relative(absRoot, dir).replace(/\\/g, "/") || ".";
   const relDir = relDirRaw === "" ? "." : relDirRaw;
@@ -189,6 +330,16 @@ export function inspectDirectorySlice(absRoot: string, dir: string, files: strin
   const mqttTopics: string[] = [];
   const anyLocations: string[] = [];
   const xssLocations: string[] = [];
+  const htmlPages: string[] = [];
+  const htmlTags = new Set<string>();
+  const htmlIds = new Set<string>();
+  const htmlClasses = new Set<string>();
+  const styleFiles: string[] = [];
+  const cssSelectors = new Set<string>();
+  const cssProperties = new Set<string>();
+  const cssMedia = new Set<string>();
+  let inlineScriptPages = 0;
+  let inlineStylePages = 0;
   const testedIdents = new Set<string>();
 
   for (const fullPath of files) {
@@ -199,7 +350,77 @@ export function inspectDirectorySlice(absRoot: string, dir: string, files: strin
     hash.update(content);
     hash.update("\0");
 
-    const scriptKind = base.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    if (/\.html?$/i.test(base)) {
+      srcFiles.push(base);
+      const markup = inspectHTML(content);
+      const pageName = markup.title || path.basename(base, path.extname(base));
+      if (markup.inlineScripts.length > 0) inlineScriptPages++;
+      if (markup.inlineStyles.length > 0) inlineStylePages++;
+      htmlPages.push(
+        `${base}${markup.title ? ` (“${markup.title}”)` : ""}${markup.inlineScripts.length ? `, ${markup.inlineScripts.length} inline script block(s)` : ""}${markup.inlineStyles.length ? `, ${markup.inlineStyles.length} inline style block(s)` : ""}`,
+      );
+      rawImports.push(...markup.sources);
+      for (const tag of markup.tags) htmlTags.add(tag);
+      for (const id of markup.ids) htmlIds.add(id);
+      for (const className of markup.classes) htmlClasses.add(className);
+      for (const style of markup.inlineStyles) {
+        const styles = inspectCSS(style, `${fullPath}#inline-style`);
+        for (const selector of styles.selectors) cssSelectors.add(selector);
+        for (const property of styles.properties) cssProperties.add(property);
+        for (const media of styles.media) cssMedia.add(media);
+        rawImports.push(...styles.imports);
+      }
+      exportedSymbols.push({
+        name: pageName,
+        kind: "page",
+        signature: `HTML page ${base}; tags: ${markup.tags.slice(0, 12).join(", ") || "none"}`,
+        file: base,
+        line: 1,
+      });
+      knownSymbols.add(pageName);
+      skeletonLines.push(
+        `HTML ${base}: tags [${markup.tags.slice(0, 20).join(", ")}]; ids [${markup.ids.slice(0, 30).join(", ")}]; classes [${markup.classes.slice(0, 30).join(", ")}]; scripts/styles [${markup.sources.join(", ")}]`,
+      );
+      for (const script of markup.inlineScripts.slice(0, 3)) {
+        skeletonLines.push(`Inline JavaScript in ${base}:\n${script.slice(0, 1200)}`);
+      }
+      for (const style of markup.inlineStyles.slice(0, 3)) {
+        skeletonLines.push(`Inline CSS in ${base}:\n${style.slice(0, 800)}`);
+      }
+      continue;
+    }
+
+    if (/\.css$/i.test(base)) {
+      srcFiles.push(base);
+      const styles = inspectCSS(content, fullPath);
+      styleFiles.push(base);
+      rawImports.push(...styles.imports);
+      for (const selector of styles.selectors) cssSelectors.add(selector);
+      for (const property of styles.properties) cssProperties.add(property);
+      for (const media of styles.media) cssMedia.add(media);
+      const styleName = path.basename(base, path.extname(base));
+      exportedSymbols.push({
+        name: styleName,
+        kind: "stylesheet",
+        signature: `CSS stylesheet ${base}; ${styles.selectors.length} selectors, ${styles.properties.length} properties`,
+        file: base,
+        line: 1,
+      });
+      knownSymbols.add(styleName);
+      skeletonLines.push(
+        `CSS ${base}: selectors [${styles.selectors.slice(0, 40).join(", ")}]; properties [${styles.properties.slice(0, 30).join(", ")}]; media [${styles.media.slice(0, 12).join(", ")}]`,
+      );
+      continue;
+    }
+
+    const isJavaScript = /\.(?:js|jsx|mjs|cjs)$/i.test(base);
+    const scriptKind = base.endsWith(".tsx")
+      ? ts.ScriptKind.TSX
+      : base.endsWith(".jsx")
+        ? ts.ScriptKind.JSX
+        : isJavaScript
+          ? ts.ScriptKind.JS
+          : ts.ScriptKind.TS;
     const sf = ts.createSourceFile(fullPath, content, ts.ScriptTarget.Latest, true, scriptKind);
     knownSymbols.add(base);
 
@@ -236,7 +457,7 @@ export function inspectDirectorySlice(absRoot: string, dir: string, files: strin
       if (ts.isFunctionDeclaration(stmt) && stmt.name) {
         const name = stmt.name.text;
         knownSymbols.add(name);
-        if (hasExportModifier(stmt)) {
+        if (hasExportModifier(stmt) || isJavaScript) {
           const isComp = /^[A-Z]/.test(name) && nodeContainsJSX(stmt);
           const isHook = /^use[A-Z]/.test(name);
           const kind: DocSymbol["kind"] = isComp ? "component" : isHook ? "hook" : "function";
@@ -279,7 +500,7 @@ export function inspectDirectorySlice(absRoot: string, dir: string, files: strin
             knownSymbols.add(`${name}.${m.name.text}`);
           }
         }
-        if (hasExportModifier(stmt)) {
+        if (hasExportModifier(stmt) || isJavaScript) {
           const sig = cleanSig(`export class ${name}`);
           exportedSymbols.push({ name, kind: "class", signature: sig, file: base, line, doc_comment: doc || undefined });
           skeletonLines.push(sig);
@@ -293,7 +514,7 @@ export function inspectDirectorySlice(absRoot: string, dir: string, files: strin
           skeletonLines.push(sig);
         }
       } else if (ts.isVariableStatement(stmt)) {
-        const exported = hasExportModifier(stmt);
+        const exported = hasExportModifier(stmt) || isJavaScript;
         for (const decl of stmt.declarationList.declarations) {
           if (!ts.isIdentifier(decl.name)) continue;
           const name = decl.name.text;
@@ -349,6 +570,13 @@ export function inspectDirectorySlice(absRoot: string, dir: string, files: strin
       }
       if (ts.isCallExpression(n)) {
         const exprTxt = n.expression.getText(sf);
+        if (
+          (exprTxt === "require" || exprTxt === "import") &&
+          n.arguments[0] &&
+          ts.isStringLiteralLike(n.arguments[0])
+        ) {
+          rawImports.push(n.arguments[0].text);
+        }
         if (exprTxt === "fetch" || exprTxt.endsWith(".fetch")) {
           const arg0 = n.arguments[0]?.getText(sf) ?? "";
           fetchCalls.push(`${base}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1} (${cleanSig(arg0, 50)})`);
@@ -366,6 +594,33 @@ export function inspectDirectorySlice(absRoot: string, dir: string, files: strin
   }
 
   const traits: DocTrait[] = [];
+  if (htmlPages.length > 0) {
+    traits.push({
+      id: "html_pages",
+      category: "markup",
+      summary: `Contains ${htmlPages.length} HTML page(s): ${htmlPages.join(", ")}`,
+      evidence: `tags: ${[...htmlTags].sort().join(", ")}; ids: ${[...htmlIds].sort().slice(0, 30).join(", ")}; classes: ${[...htmlClasses].sort().slice(0, 30).join(", ")}`,
+    });
+  }
+  if (styleFiles.length > 0 || cssSelectors.size > 0) {
+    traits.push({
+      id: "css_styles",
+      category: "styles",
+      summary: `Contains ${styleFiles.length} CSS stylesheet(s) and ${inlineStylePages} HTML page(s) with inline styles${styleFiles.length ? `: ${styleFiles.join(", ")}` : "."}`,
+      evidence: `selectors: ${[...cssSelectors].sort().slice(0, 40).join(", ")}; properties: ${[...cssProperties].sort().slice(0, 30).join(", ")}; media: ${[...cssMedia].sort().slice(0, 12).join(", ")}`,
+    });
+  }
+  if (
+    srcFiles.some((file) => /\.(?:js|jsx|mjs|cjs)$/i.test(file)) ||
+    htmlPages.some((page) => page.includes("inline script block"))
+  ) {
+    traits.push({
+      id: "vanilla_javascript",
+      category: "vanilla_js",
+      summary: `Contains ${srcFiles.filter((file) => /\.(?:js|jsx|mjs|cjs)$/i.test(file)).length} JavaScript module(s) and inline scripts in ${inlineScriptPages} HTML page(s).`,
+      evidence: exportedSymbols.filter((symbol) => ["function", "class", "const", "component", "hook"].includes(symbol.kind)).map((symbol) => symbol.name).slice(0, 40).join(", "),
+    });
+  }
   if (reactComponents.length > 0) {
     traits.push({
       id: "react_components",
@@ -482,7 +737,7 @@ export function buildQuestionsForSlice(slice: DocSlice): DocQuestion[] {
     {
       id: "purpose",
       topic: "Purpose & Entry Point",
-      prompt: `In 1-2 sentences, what responsibility does module \`${slice.rel_dir}\` own and what is its main export?`,
+      prompt: `In 1-2 sentences, what responsibility does web module \`${slice.rel_dir}\` own and what is its main entry point?`,
     },
   ];
   const byCat = new Map<string, DocTrait>();
@@ -521,6 +776,30 @@ export function buildQuestionsForSlice(slice: DocSlice): DocQuestion[] {
       topic: "Architecture & Layer Boundaries",
       prompt: `Explain how \`${slice.rel_dir}\` interacts with internal dependencies (${byCat.get("architecture")!.evidence}).`,
       trigger_trait: byCat.get("architecture")!.id,
+    });
+  }
+  if (byCat.has("markup")) {
+    qs.push({
+      id: "html_pages",
+      topic: "HTML Pages & Browser Entry Points",
+      prompt: `Describe the pages, key DOM landmarks, and linked scripts/styles (${byCat.get("markup")!.evidence}).`,
+      trigger_trait: byCat.get("markup")!.id,
+    });
+  }
+  if (byCat.has("styles")) {
+    qs.push({
+      id: "styles",
+      topic: "CSS Styling & Responsive Behavior",
+      prompt: `Explain the stylesheet responsibilities, important selector groups, and responsive rules (${byCat.get("styles")!.evidence}).`,
+      trigger_trait: byCat.get("styles")!.id,
+    });
+  }
+  if (byCat.has("vanilla_js")) {
+    qs.push({
+      id: "javascript",
+      topic: "JavaScript Behavior & DOM Integration",
+      prompt: `Describe the browser behavior, initialization flow, and DOM/API interactions of this JavaScript module (${byCat.get("vanilla_js")!.evidence}).`,
+      trigger_trait: byCat.get("vanilla_js")!.id,
     });
   }
   if (byCat.has("testing")) {
@@ -641,7 +920,7 @@ export function resolveInternalDepsAndOrder(absRoot: string, slices: DocSlice[])
 
 export function planImpact(workspaceDir: string, goal: string): ImpactPlan {
   const absRoot = path.resolve(workspaceDir);
-  const dirs = walkWorkspaceTSFiles(absRoot);
+  const dirs = walkWorkspaceSourceFiles(absRoot);
   const rawSlices = [...dirs.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([dir, files]) => inspectDirectorySlice(absRoot, dir, files))

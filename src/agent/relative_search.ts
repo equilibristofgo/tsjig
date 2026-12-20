@@ -4,7 +4,7 @@ import { loadDocState, scanWorkspaceDocSlices } from "./doc_interview.js";
 
 export interface SearchChunk {
   id: string;
-  type: "component" | "hook" | "function" | "class" | "interface" | "type" | "enum" | "zod_schema" | "const" | "living_doc" | "glossary" | "repo_map";
+  type: "component" | "hook" | "function" | "class" | "interface" | "type" | "enum" | "zod_schema" | "const" | "page" | "stylesheet" | "living_doc" | "glossary" | "repo_map";
   name: string;
   module: string;
   file: string;
@@ -54,7 +54,7 @@ export function searchRelativeCode(workspaceDir: string, query: string, targetTy
   let codeCount = 0;
   let docCount = 0;
 
-  // 1. TypeScript/React AST symbols
+  // 1. Web source symbols and structural entries
   for (const s of slices) {
     for (const sym of s.exported_symbols) {
       codeCount++;

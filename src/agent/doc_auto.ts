@@ -1,4 +1,5 @@
 import { renderAntoraDocs } from "./doc_antora.js";
+import { writeDiagnosticEvent } from "./diagnostic_log.js";
 import { commitDocSlice, DocAnswer, nextDocSlice } from "./doc_interview.js";
 
 export interface AutoDocOptions {
@@ -7,11 +8,13 @@ export interface AutoDocOptions {
   outDir?: string;
   moduleName?: string;
   maxSlices?: number;
+  requestTimeoutMs?: number;
 }
 
 export interface AutoDocSummary {
   totalSlices: number;
   documentedCount: number;
+  pendingSlices: number;
   renderedFiles: string[];
   elapsedMs: number;
 }
@@ -40,10 +43,13 @@ export async function autoDocumentWorkspace(
   const outDir = opts.outDir || "docs";
   const moduleName = opts.moduleName || "ROOT";
   const maxSlices = opts.maxSlices && opts.maxSlices > 0 ? opts.maxSlices : 200;
+  const requestTimeoutMs = opts.requestTimeoutMs && opts.requestTimeoutMs > 0 ? opts.requestTimeoutMs : 0;
 
   const start = Date.now();
   let totalSlices = 0;
   let documentedCount = 0;
+
+  writeDiagnosticEvent("doc_auto_started", { out_dir: outDir, module_name: moduleName });
 
   for (let i = 0; i < maxSlices; i++) {
     const next = nextDocSlice(workspaceDir);
@@ -52,54 +58,77 @@ export async function autoDocumentWorkspace(
       break;
     }
     const sl = next.slice;
+    const sliceStartedAt = Date.now();
+    writeDiagnosticEvent("doc_slice_started", {
+      slice_id: sl.slice_id,
+      module: sl.rel_dir,
+      slice_number: i + 1,
+      total_slices: totalSlices,
+    });
     const allowed = new Set(sl.exported_symbols.map((s) => s.name));
     const allowedList = sl.exported_symbols.slice(0, 40).map((s) => s.name);
     const answerKeys = sl.questions.map((q) => `"${q.id}": "concise technical answer"`).join(", ");
     const skeleton = (sl.code_skeleton || "").slice(0, 3000);
 
-    const userPrompt = `Document TypeScript/React module \`${sl.rel_dir}\` (slice_id: ${sl.slice_id}).
+    const userPrompt = `Document web application module \`${sl.rel_dir}\` (slice_id: ${sl.slice_id}).
 Files: ${sl.files.join(", ")}
-Allowed exported symbols for backticks: ${allowedList.join(", ")}
-Code skeleton:
-\`\`\`ts
+Allowed code symbols for backticks: ${allowedList.join(", ") || "(none detected)"}
+Structural summary and code skeleton:
+\`\`\`
 ${skeleton}
 \`\`\`
-Questions to answer (ONLY put backticks around exact names from Allowed exported symbols; write all other terms in plain text without backticks):
+Questions to answer (ONLY put backticks around exact names from Allowed code symbols; write all other terms in plain text without backticks):
 ${JSON.stringify(sl.questions, null, 2)}
 
 Return ONLY valid JSON with:
 {
-  "summary": "1-2 concise sentences summarizing what this TypeScript/React module does.",
+  "summary": "1-2 concise sentences summarizing what this web application module does.",
   "answers": {${answerKeys}},
   "usage_example": ""
 }`;
 
-    const resp = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        messages: [
-          {
-            role: "system",
-            content:
-              "You are a concise TypeScript/React technical documentation generator. Output ONLY valid JSON matching the requested schema. Never backtick symbols not in the allowed exported symbols list.",
-          },
-          { role: "user", content: userPrompt },
-        ],
-        max_tokens: 700,
-        temperature: 0.1,
-        response_format: { type: "json_object" },
-        chat_template_kwargs: { enable_thinking: false },
-      }),
-    });
-
-    if (!resp.ok) {
-      const errTxt = await resp.text();
-      throw new Error(`SLM HTTP ${resp.status} for ${sl.slice_id}: ${errTxt.slice(0, 200)}`);
+    let raw: { choices?: Array<{ message?: { content?: string } }> };
+    let httpStatus: number | undefined;
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        ...(requestTimeoutMs > 0 ? { signal: AbortSignal.timeout(requestTimeoutMs) } : {}),
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: "system",
+              content:
+                "You are a concise web application documentation generator for JavaScript, TypeScript, HTML, and CSS. Output ONLY valid JSON matching the requested schema. Never backtick symbols not in the allowed code symbols list.",
+            },
+            { role: "user", content: userPrompt },
+          ],
+          max_tokens: 700,
+          temperature: 0.1,
+          response_format: { type: "json_object" },
+          chat_template_kwargs: { enable_thinking: false },
+        }),
+      });
+      if (!resp.ok) {
+        httpStatus = resp.status;
+        const errTxt = await resp.text();
+        throw new Error(`SLM HTTP ${resp.status} for ${sl.slice_id}: ${errTxt.slice(0, 200)}`);
+      }
+      raw = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    } catch (error: unknown) {
+      writeDiagnosticEvent("doc_slice_failed", {
+        slice_id: sl.slice_id,
+        module: sl.rel_dir,
+        duration_ms: Date.now() - sliceStartedAt,
+        error_name: httpStatus === undefined
+          ? error instanceof Error ? error.name : "UnknownError"
+          : "SLMHttpError",
+        ...(httpStatus === undefined ? {} : { http_status: httpStatus }),
+      });
+      throw error;
     }
 
-    const raw = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
     const content = (raw.choices?.[0]?.message?.content || "").trim();
     let parsed: { summary?: string; answers?: Record<string, string> } = {};
     try {
@@ -136,13 +165,40 @@ Return ONLY valid JSON with:
     }
 
     documentedCount++;
+    writeDiagnosticEvent("doc_slice_completed", {
+      slice_id: sl.slice_id,
+      module: sl.rel_dir,
+      duration_ms: Date.now() - sliceStartedAt,
+      documented_count: documentedCount,
+      total_slices: totalSlices,
+    });
     console.log(`📚 [DOC-AUTO ${documentedCount}/${totalSlices}] ${sl.slice_id} documented (${((Date.now() - start) / 1000).toFixed(1)}s)`);
   }
 
-  const renderedFiles = renderAntoraDocs(workspaceDir, { outDir, moduleName });
+  const finalStatus = nextDocSlice(workspaceDir);
+  const pendingSlices = finalStatus.stale_slices;
+  let renderedFiles: string[] = [];
+  if (pendingSlices === 0) {
+    writeDiagnosticEvent("doc_render_started", { out_dir: outDir, module_name: moduleName });
+    renderedFiles = renderAntoraDocs(workspaceDir, { outDir, moduleName });
+  } else {
+    writeDiagnosticEvent("doc_render_deferred", {
+      out_dir: outDir,
+      module_name: moduleName,
+      pending_slices: pendingSlices,
+    });
+  }
+  writeDiagnosticEvent("doc_auto_completed", {
+    documented_count: documentedCount,
+    total_slices: totalSlices,
+    pending_slices: pendingSlices,
+    rendered_files: renderedFiles.length,
+    duration_ms: Date.now() - start,
+  });
   return {
     totalSlices,
     documentedCount,
+    pendingSlices,
     renderedFiles,
     elapsedMs: Date.now() - start,
   };

@@ -7,8 +7,10 @@ import { planImpact } from "../agent/ast_inspector.js";
 import { auditContracts, generateContracts } from "../agent/contracts_audit.js";
 import { analyzeTsCoverage } from "../agent/coverage.js";
 import { commitDocSlice, DocAnswer, nextDocSlice, scanWorkspaceDocSlices } from "../agent/doc_interview.js";
+import { DiagnosticFields, writeDiagnosticEvent } from "../agent/diagnostic_log.js";
 import { writeReactMapAntoraDocs } from "../agent/doc_antora.js";
 import { explainHarness } from "../agent/explain.js";
+import { analyzeHTMLTagMap, renderHTMLTagMapMarkdown, searchHTMLUI } from "../agent/html_tag_map.js";
 import { generateHumanBrief } from "../agent/human.js";
 import { initWorkspace } from "../agent/init_workspace.js";
 import { prepareVerifiedPR } from "../agent/pr_prep.js";
@@ -17,6 +19,32 @@ import { searchRelativeCode } from "../agent/relative_search.js";
 import { addStyleRule, mineConventions, runVerificationLadder, snapshotBaseline } from "../agent/rules_engine.js";
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+
+function diagnosticErrorFields(error: unknown): DiagnosticFields {
+  const fields: DiagnosticFields = {};
+  if (error instanceof Error) fields.error_name = error.name;
+  if (typeof error !== "object" || error === null) return fields;
+
+  const details = error as {
+    code?: unknown;
+    signal?: unknown;
+    stdout?: unknown;
+    stderr?: unknown;
+  };
+  if (typeof details.code === "string" || typeof details.code === "number") {
+    fields.error_code = details.code;
+  }
+  if (typeof details.signal === "string") fields.signal = details.signal;
+  const byteLength = (value: unknown): number | undefined => {
+    if (typeof value === "string") return Buffer.byteLength(value);
+    return Buffer.isBuffer(value) ? value.byteLength : undefined;
+  };
+  const stdoutBytes = byteLength(details.stdout);
+  const stderrBytes = byteLength(details.stderr);
+  if (stdoutBytes !== undefined) fields.stdout_bytes = stdoutBytes;
+  if (stderrBytes !== undefined) fields.stderr_bytes = stderrBytes;
+  return fields;
+}
 
 export interface RPCRequest {
   jsonrpc?: string;
@@ -53,11 +81,12 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
     },
     {
       name: "ts_init_workspace",
-      description: "[New Repo Quickstart: 0 Tokens] Bootstraps tsjig non-destructively: configures Continue by default, optionally configures Roo Code, and generates .tsjig/repo-map.md.",
+      description: "[New Repo Quickstart: 0 Tokens] Bootstraps tsjig non-destructively: configures Continue by default, optionally configures Roo Code or points both MCP configs at this local tsjig checkout, and generates .tsjig/repo-map.md.",
       inputSchema: {
         type: "object",
         properties: {
           include_roo: { type: "boolean", description: "Also create .roo/mcp.json when true." },
+          use_local_cli: { type: "boolean", description: "Use the CLI from this MCP server's installation instead of an npx package reference." },
         },
       },
     },
@@ -83,6 +112,23 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
         properties: {
           query: { type: "string", description: "UI concept, label, selector, icon name, or component name (e.g. 'menú hamburguesa')." },
           limit: { type: "number", description: "Maximum number of ranked component matches (default: 5)." },
+        },
+        required: ["query"],
+      },
+    },
+    {
+      name: "ts_html_tag_map",
+      description: "[Vanilla HTML Tag Map: Read-Only, 0 Tokens] Renders each HTML page and template as a Mermaid tag-tree diagram with IDs, classes, accessible labels, source lines, linked scripts/styles, CSS selectors, and detected custom-element class definitions.",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "ts_search_html_ui",
+      description: "[Vanilla HTML UI Discovery: Read-Only, 0 Tokens] Finds page/template examples by HTML tag, ID, class, label text, CSS selector, or linked asset and returns relevant tag-tree context plus any custom-element definition source.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "HTML tag, UI concept, ID, class, accessible label, CSS selector, or asset (e.g. 'button', 'dialog', 'app-menu')." },
+          limit: { type: "number", description: "Maximum number of ranked page/template matches (default: 5)." },
         },
         required: ["query"],
       },
@@ -214,7 +260,7 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
     },
     {
       name: "ts_doc_next_slice",
-      description: "[Living Docs Interview: Read-Only, 0 Tokens] Returns the next missing/stale TS/React module slice with AST traits and targeted questions.",
+      description: "[Living Docs Interview: Read-Only, 0 Tokens] Returns the next missing/stale JavaScript/TypeScript/HTML/CSS web module slice with structural traits and targeted questions.",
       inputSchema: { type: "object", properties: {} },
     },
     {
@@ -231,7 +277,7 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
     },
     {
       name: "ts_doc_auto",
-      description: "[Living Docs Batch Generator] Automatically documents all missing/stale TS/React modules via local SLM_ENDPOINT (JSON-constrained + dead-symbol self-heal) and renders Antora docs in one call.",
+      description: "[Living Docs Batch Generator] Documents one missing/stale JavaScript/TypeScript/HTML/CSS module per call to stay within MCP client timeouts. Returns the pending count; call again until pending is zero, then Antora is rendered.",
       inputSchema: {
         type: "object",
         properties: {
@@ -285,6 +331,8 @@ const PHASE_TOOLS: Record<Exclude<MCPPhase, "all">, Set<string>> = {
     "ts_plan_impact",
     "ts_react_map",
     "ts_search_react_ui",
+    "ts_html_tag_map",
+    "ts_search_html_ui",
     "ts_suggest_react_simplifications",
     "ts_plan_react_ui_insertion",
     "ts_ast_skeleton",
@@ -436,14 +484,35 @@ export class TsjigMCPServer {
       case "tools/call": {
         const name = String(req.params?.name || "");
         const args = (req.params?.arguments as Record<string, unknown>) || {};
+        const startedAt = Date.now();
+        writeDiagnosticEvent("mcp_tool_started", {
+          request_id: req.id,
+          tool: name,
+          phase: this.phase,
+        });
         try {
           const text = this.callTool(name, args);
+          writeDiagnosticEvent("mcp_tool_finished", {
+            request_id: req.id,
+            tool: name,
+            phase: this.phase,
+            status: "success",
+            duration_ms: Date.now() - startedAt,
+          });
           return {
             jsonrpc: "2.0",
             id: req.id,
             result: { content: [{ type: "text", text }], isError: false },
           };
         } catch (err: unknown) {
+          writeDiagnosticEvent("mcp_tool_finished", {
+            request_id: req.id,
+            tool: name,
+            phase: this.phase,
+            status: "error",
+            duration_ms: Date.now() - startedAt,
+            ...diagnosticErrorFields(err),
+          });
           const msg = err instanceof Error ? err.message : String(err);
           return {
             jsonrpc: "2.0",
@@ -463,7 +532,14 @@ export class TsjigMCPServer {
       case "ts_explain_harness":
         return explainHarness(ws, String(args.scope || "all"), String(args.format || "markdown"));
       case "ts_init_workspace":
-        return JSON.stringify(initWorkspace(ws, { includeRoo: args.include_roo === true }), null, 2);
+        return JSON.stringify(
+          initWorkspace(ws, {
+            includeRoo: args.include_roo === true,
+            cliScriptPath: args.use_local_cli === true ? path.resolve(moduleDir, "../cli/main.js") : undefined,
+          }),
+          null,
+          2,
+        );
       case "ts_plan_impact":
         return JSON.stringify(planImpact(ws, String(args.goal || "")), null, 2);
       case "ts_react_map":
@@ -471,6 +547,14 @@ export class TsjigMCPServer {
       case "ts_search_react_ui":
         return JSON.stringify(
           searchReactUI(ws, String(args.query || ""), Number(args.limit || 5)),
+          null,
+          2,
+        );
+      case "ts_html_tag_map":
+        return renderHTMLTagMapMarkdown(analyzeHTMLTagMap(ws));
+      case "ts_search_html_ui":
+        return JSON.stringify(
+          searchHTMLUI(ws, String(args.query || ""), Number(args.limit || 5)),
           null,
           2,
         );
@@ -584,8 +668,21 @@ export class TsjigMCPServer {
         const cliEntry = path.resolve(moduleDir, "../cli/main.js");
         const out = execFileSync(
           process.execPath,
-          [cliEntry, "--doc-auto", "--workspace", ws, "--doc-out", outDir, "--doc-module", moduleName],
-          { encoding: "utf-8", timeout: 300_000, env: process.env }
+          [
+            cliEntry,
+            "--doc-auto",
+            "--workspace",
+            ws,
+            "--doc-out",
+            outDir,
+            "--doc-module",
+            moduleName,
+            "--doc-max-slices",
+            "1",
+            "--doc-request-timeout-ms",
+            "45000",
+          ],
+          { encoding: "utf-8", timeout: 55_000, env: process.env }
         );
         return out.trim();
       }

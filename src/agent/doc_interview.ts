@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DocSlice, inspectDirectorySlice, resolveInternalDepsAndOrder, walkWorkspaceTSFiles } from "./ast_inspector.js";
+import { DocSlice, inspectDirectorySlice, resolveInternalDepsAndOrder, walkWorkspaceSourceFiles } from "./ast_inspector.js";
 import { renderAntoraDocs } from "./doc_antora.js";
 
 export const DOC_STATE_REL = ".tsjig/doc_state.json";
@@ -73,7 +73,7 @@ export function saveDocState(workspaceDir: string, state: DocState): void {
 export function scanWorkspaceDocSlices(workspaceDir: string): DocSlice[] {
   const absRoot = path.resolve(workspaceDir);
   const state = loadDocState(absRoot);
-  const dirs = walkWorkspaceTSFiles(absRoot);
+  const dirs = walkWorkspaceSourceFiles(absRoot);
 
   const rawSlices: DocSlice[] = [];
   for (const [dir, files] of [...dirs.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -131,7 +131,7 @@ export function nextDocSlice(workspaceDir: string): DocNextReport {
   if (!next) {
     return {
       status: "up_to_date",
-      message: `All ${slices.length} TypeScript/React module slice(s) are up to date with the current AST.`,
+      message: `All ${slices.length} web module slice(s) are up to date with the current source structure.`,
       total_slices: slices.length,
       fresh_slices: fresh,
       stale_slices: 0,
@@ -146,7 +146,7 @@ export function nextDocSlice(workspaceDir: string): DocNextReport {
     stale_slices: stale,
     slice: serializeSliceForJSON(next),
     instructions:
-      "Answer each question concisely using ONLY symbols present in exported_symbols (or standard TypeScript/React types). " +
+      "Answer each question concisely using ONLY names present in exported_symbols or ordinary web-platform terms (HTML, CSS, DOM, JavaScript, HTTP). " +
       "Then call ts_doc_commit_slice with slice_id, ast_hash, summary, answers, optional glossary, and optional usage_example.",
   };
 }

@@ -11,6 +11,7 @@ import {
   ReactMapPage,
   ReactMapReport,
 } from "./react_map.js";
+import { analyzeHTMLTagMap, HTMLTagMapNode, HTMLTagMapReport, renderHTMLTagMapMermaid } from "./html_tag_map.js";
 import { loadWorkspaceRules, StyleRuleSpec } from "./rules_engine.js";
 
 export interface AntoraRenderOptions {
@@ -96,6 +97,62 @@ function sourceURL(relDir: string, file: string, line: number, gitSrc: GitSource
     file,
   ].filter(Boolean);
   return `${gitSrc.blobBaseURL}/${parts.join("/")}#L${line}`;
+}
+
+function findExistingDocumentation(absWorkspace: string): string[] {
+  const docsRoot = path.join(absWorkspace, "docs");
+  if (!fs.existsSync(docsRoot)) return [];
+  const supported = new Set([".md", ".html", ".mp4", ".srt", ".vtt"]);
+  const files: string[] = [];
+
+  const visit = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".")) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "modules") visit(full);
+      } else if (entry.isFile() && supported.has(path.extname(entry.name).toLowerCase())) {
+        files.push(path.relative(absWorkspace, full).replace(/\\/g, "/"));
+      }
+    }
+  };
+  visit(docsRoot);
+  return files.sort();
+}
+
+function renderExistingDocumentationPage(
+  files: string[],
+  gitSrc: GitSourceContext,
+): string {
+  const out = [
+    "= Existing Guides and Tutorial Media",
+    ":toc:",
+    "",
+    "Original Markdown guides and tutorial assets stay in the repository's `docs/` tree. This page links to those source files instead of copying or regenerating them.",
+    "",
+  ];
+  if (files.length === 0) {
+    out.push("No Markdown guides or supported tutorial assets were found under `docs/`.");
+    return out.join("\n") + "\n";
+  }
+
+  const grouped = new Map<string, string[]>();
+  for (const file of files) {
+    const directory = path.posix.dirname(file);
+    const entries = grouped.get(directory) ?? [];
+    entries.push(file);
+    grouped.set(directory, entries);
+  }
+
+  for (const [directory, entries] of grouped) {
+    out.push(`== ${directory}`, "");
+    for (const file of entries) {
+      const url = sourceURL(".", file, 1, gitSrc).replace(/#L1$/, "");
+      out.push(url ? `* link:${url}[\`${path.posix.basename(file)}\`]` : `* \`${file}\``);
+    }
+    out.push("");
+  }
+  return out.join("\n");
 }
 
 function escapeMermaidLabel(value: string): string {
@@ -490,6 +547,62 @@ export function renderReactMapAntoraPage(
   return out.join("\n");
 }
 
+function renderHTMLTree(nodes: HTMLTagMapNode[], indent = ""): string[] {
+  const lines: string[] = [];
+  for (const node of nodes) {
+    const details = [
+      node.attributes.join(" "),
+      node.text ? `"${node.text}"` : "",
+      node.line ? `L${node.line}` : "",
+    ].filter(Boolean).join(" ");
+    lines.push(`${indent}<${node.tag}>${details ? ` ${details}` : ""}`);
+    lines.push(...renderHTMLTree(node.children, `${indent}  `));
+    if (node.truncated) lines.push(`${indent}  ... outline truncated`);
+  }
+  return lines;
+}
+
+function renderHTMLTagMapAntoraPage(title: string, report: HTMLTagMapReport, gitSrc: GitSourceContext): string {
+  const out = [
+    `= ${title} — Vanilla HTML Tag & Template Map`,
+    ":toc:",
+    "",
+    "Generated from HTML, linked CSS, and local asset references by `tsjig`. Each collapsible section includes a Mermaid tag-tree diagram. Use `ts_search_html_ui` to find examples by tag, ID, class, label, selector, or asset.",
+    "",
+    "== Inventory",
+    "",
+    `[cols="1,1", options="header"]`,
+    "|===",
+    "| HTML pages | Templates",
+    "",
+    `| ${report.indexed_pages} | ${report.indexed_templates}`,
+    "|===",
+    "",
+  ];
+
+  for (const surface of report.surfaces) {
+    const label = surface.kind === "page" ? `Page: ${surface.file}` : `Template: ${surface.name} (${surface.file})`;
+    out.push("[%collapsible]", `.${sanitizeCell(label)}`, "====");
+    if (surface.title) out.push(`* Page title: \`${sanitizeCell(surface.title)}\``);
+    if (surface.line) out.push(`* Source: ${formatSourceLink(".", surface.file, surface.line, gitSrc)}`);
+    out.push(`* Tags: ${surface.tags.map((tag) => `\`<${sanitizeCell(tag)}>\``).join(", ") || "none"}`);
+    if (surface.ids.length) out.push(`* IDs: ${surface.ids.map((id) => `\`${sanitizeCell(id)}\``).join(", ")}`);
+    if (surface.classes.length) out.push(`* Classes: ${surface.classes.map((name) => `\`.${sanitizeCell(name)}\``).join(", ")}`);
+    if (surface.scripts.length) out.push(`* Scripts: ${surface.scripts.map(sanitizeCell).join(", ")}`);
+    if (surface.stylesheets.length) out.push(`* Stylesheets: ${surface.stylesheets.map(sanitizeCell).join(", ")}`);
+    if (surface.css_selectors.length) out.push(`* CSS selectors: ${surface.css_selectors.map((selector) => `\`${sanitizeCell(selector)}\``).join(", ")}`);
+    if (surface.custom_elements.length) {
+      out.push(`* Custom element definitions: ${surface.custom_elements.map((item) =>
+        `\`<${sanitizeCell(item.tag)}>\` → \`${sanitizeCell(item.class_name)}\` — ${formatSourceLink(".", item.file, item.line, gitSrc)}`).join(", ")}`);
+    }
+    out.push("", "[source,mermaid]", "----", ...renderHTMLTagMapMermaid(surface), "----");
+    out.push("", "[source]", "----", ...renderHTMLTree(surface.outline), "----");
+    if (surface.truncated) out.push("", "NOTE: This outline is truncated to keep the map compact.");
+    out.push("====", "");
+  }
+  return out.join("\n");
+}
+
 export function writeReactMapAntoraDocs(
   workspaceDir: string,
   opts: AntoraRenderOptions = {},
@@ -688,7 +801,7 @@ function renderGlossaryPage(title: string, slices: DocSlice[], state: DocState, 
     const slug = sliceSlug(s);
     const modRef = `xref:${slug}.adoc[\`${s.rel_dir}\`]`;
     for (const sym of s.exported_symbols) {
-      if (!["component", "hook", "interface", "type", "zod_schema", "class"].includes(sym.kind)) continue;
+      if (!["component", "hook", "interface", "type", "zod_schema", "class", "page", "stylesheet"].includes(sym.kind)) continue;
       if (seen.has(sym.name.toLowerCase())) continue;
       seen.add(sym.name.toLowerCase());
       entries.push({
@@ -707,7 +820,7 @@ function renderGlossaryPage(title: string, slices: DocSlice[], state: DocState, 
     ":tsjig-generated: true",
     ":toc:",
     "",
-    "Ubiquitous frontend/domain dictionary auto-built from TypeScript/React AST symbols (0 tokens) and verified interview terms.",
+    "Ubiquitous web application dictionary auto-built from JavaScript/TypeScript symbols, HTML pages, CSS stylesheets (0 tokens), and verified interview terms.",
     "",
     "[glossary]",
     "== Glossary",
@@ -809,7 +922,9 @@ export function renderAntoraDocs(workspaceDir: string, opts: AntoraRenderOptions
   const state = loadDocState(absRoot);
   const rules = loadWorkspaceRules(absRoot);
   const gitSrc = resolveGitSourceContext(absRoot);
+  const existingDocs = findExistingDocumentation(absRoot);
   const reactMap = analyzeReactMap(absRoot);
+  const htmlTagMap = analyzeHTMLTagMap(absRoot);
   const title = path.basename(absRoot);
   const compName = sanitizeSlug(title);
 
@@ -866,6 +981,12 @@ export function renderAntoraDocs(workspaceDir: string, opts: AntoraRenderOptions
     writeRel(path.posix.join(modRel, "pages", "rules.adoc"), renderRulesPage(title, rules));
   }
   writeRel(path.posix.join(modRel, "pages", "evidence.adoc"), renderEvidencePage(absRoot, title, slices, state));
+  if (existingDocs.length > 0) {
+    writeRel(
+      path.posix.join(modRel, "pages", "existing-documentation.adoc"),
+      renderExistingDocumentationPage(existingDocs, gitSrc),
+    );
+  }
   if (reactMap.pages.length > 0) {
     writeRel(
       path.posix.join(modRel, "pages", "react-ui-map.adoc"),
@@ -876,6 +997,12 @@ export function renderAntoraDocs(workspaceDir: string, opts: AntoraRenderOptions
       renderComponentIndexPage(title, reactMap, gitSrc) + "\n",
     );
   }
+  if (htmlTagMap.indexed_pages > 0) {
+    writeRel(
+      path.posix.join(modRel, "pages", "html-tag-map.adoc"),
+      renderHTMLTagMapAntoraPage(title, htmlTagMap, gitSrc) + "\n",
+    );
+  }
   writeRel(".tsjig/repo-map.md", renderLLMRepoMap(title, slices, state, rules));
 
   // 4. nav.adoc
@@ -883,19 +1010,21 @@ export function renderAntoraDocs(workspaceDir: string, opts: AntoraRenderOptions
   if (reactMap.pages.length > 0) {
     navLines.push("* xref:react-ui-map.adoc[React UI Map]", "* xref:component-index.adoc[React Component Index]");
   }
+  if (htmlTagMap.indexed_pages > 0) navLines.push("* xref:html-tag-map.adoc[Vanilla HTML Tag & Template Map]");
   if (rules.length > 0) navLines.push("* xref:rules.adoc[Architecture Rules (ADRs)]");
+  if (existingDocs.length > 0) navLines.push("* xref:existing-documentation.adoc[Existing Guides & Tutorial Media]");
   navLines.push("* xref:evidence.adoc[Verification & Evidence]");
   writeRel(path.posix.join(modRel, "nav.adoc"), navLines.join("\n") + "\n");
 
   // 5. index.adoc
   const idx: string[] = [
-    `= ${title} — Frontend Living Documentation`,
+    `= ${title} — Web Application Living Documentation`,
     ":tsjig-generated: true",
     ":toc:",
     "",
     "== About This Documentation",
     "",
-    `Maintained incrementally by **\`tsjig\`** (TypeScript/React Compiler API + Reverse MCP Interview + Antora).`,
+    `Maintained incrementally by **\`tsjig\`** (JavaScript/TypeScript analysis, HTML/CSS structure, Reverse MCP Interview + Antora).`,
     "",
     "== Documentation Health",
     "",
@@ -934,6 +1063,14 @@ export function renderAntoraDocs(workspaceDir: string, opts: AntoraRenderOptions
       "== React UI Architecture",
       "",
       "xref:react-ui-map.adoc[Open the route and component map] and xref:component-index.adoc[Browse component structure and selectors].",
+    );
+  }
+  if (htmlTagMap.indexed_pages > 0) {
+    idx.push(
+      "",
+      "== Vanilla HTML UI Discovery",
+      "",
+      `xref:html-tag-map.adoc[Open the tag and template map] (${htmlTagMap.indexed_pages} page(s), ${htmlTagMap.indexed_templates} template(s)).`,
     );
   }
   writeRel(path.posix.join(modRel, "pages", "index.adoc"), idx.join("\n") + "\n");

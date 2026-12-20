@@ -5,14 +5,16 @@ import path from "node:path";
 import test from "node:test";
 import { auditContracts, generateContracts } from "../src/agent/contracts_audit.js";
 import { renderAntoraDocs, writeReactMapAntoraDocs } from "../src/agent/doc_antora.js";
-import { commitDocSlice, nextDocSlice } from "../src/agent/doc_interview.js";
+import { commitDocSlice, nextDocSlice, scanWorkspaceDocSlices } from "../src/agent/doc_interview.js";
 import { defaultGuardrailRegistry, defaultToolCatalog, defaultWorkflowPlaybooks } from "../src/agent/explain.js";
 import { generateHumanBrief } from "../src/agent/human.js";
+import { analyzeHTMLTagMap, renderHTMLTagMapMarkdown, searchHTMLUI } from "../src/agent/html_tag_map.js";
 import { initWorkspace, resolveWorkspacePath } from "../src/agent/init_workspace.js";
 import { prepareVerifiedPR } from "../src/agent/pr_prep.js";
 import { analyzeReactMap, planReactUIInsertion, renderReactMapMarkdown, searchReactUI } from "../src/agent/react_map.js";
 import { searchRelativeCode } from "../src/agent/relative_search.js";
 import { applyShrinkingBaseline, evaluateWorkspaceRules, mineConventions, snapshotBaseline } from "../src/agent/rules_engine.js";
+import { walkWorkspaceTSFiles } from "../src/agent/ast_inspector.js";
 import { CLI_FLAG_GROUPS, formatCLIUsage } from "../src/cli/main.js";
 import { getMCPToolDefinitions, TsjigMCPServer } from "../src/mcp/server.js";
 
@@ -135,10 +137,165 @@ export function useOrder(id: string): Promise<Order> {
   const antoraYml = path.join(dir, "docs", "antora.yml");
   const existingAntora = fs.readFileSync(antoraYml, "utf-8");
   assert.ok(existingAntora.includes("modules/ROOT/nav.adoc"));
+  fs.mkdirSync(path.join(dir, "docs", "tutorials"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "docs", "tutorials", "guide.md"), "# Existing Tutorial\n");
+  fs.writeFileSync(path.join(dir, "docs", "tutorials", "lesson.mp4"), "video placeholder");
   renderAntoraDocs(dir, { outDir: "docs", moduleName: "tech" });
   assert.equal(fs.readFileSync(rootIdx, "utf-8"), "= Handcrafted Product Docs\n\nKeep me intact!\n");
   assert.equal(fs.readFileSync(antoraYml, "utf-8"), existingAntora);
   assert.ok(fs.existsSync(path.join(dir, "docs", "modules", "tech", "pages", "glossary.adoc")));
+  const nav = fs.readFileSync(path.join(dir, "docs", "modules", "tech", "nav.adoc"), "utf-8");
+  assert.ok(nav.includes("existing-documentation.adoc"));
+  const references = fs.readFileSync(path.join(dir, "docs", "modules", "tech", "pages", "existing-documentation.adoc"), "utf-8");
+  assert.ok(references.includes("docs/tutorials/guide.md"));
+  assert.ok(references.includes("docs/tutorials/lesson.mp4"));
+});
+
+test("Living docs inspect JavaScript, HTML, and CSS modules and their local dependencies", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsjig-web-docs-"));
+  fs.mkdirSync(path.join(dir, "src", "pages"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "scripts"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "styles"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "styles", "tokens"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "src", "pages", "home.html"),
+    `<!doctype html><html><head><title>Home</title><link rel="stylesheet" href="../styles/site.css"><style>.inline { color: blue; }</style></head><body><main id="app" class="page shell"><h1>Welcome</h1><script src="../scripts/home.js"></script><script>window.ready = true;</script></main></body></html>`,
+  );
+  fs.writeFileSync(
+    path.join(dir, "src", "scripts", "home.js"),
+    `function initializeHome() { return fetch("/api/items"); }\ninitializeHome();\n`,
+  );
+  fs.writeFileSync(
+    path.join(dir, "src", "styles", "site.css"),
+    `@import "./tokens/tokens.css";\nbody, .page { color: red; }\n@media (max-width: 600px) { .shell { display: block; } }\n`,
+  );
+  fs.writeFileSync(path.join(dir, "src", "styles", "tokens", "tokens.css"), `:root { --brand-color: red; }\n`);
+
+  const slices = scanWorkspaceDocSlices(dir);
+  const page = slices.find((slice) => slice.rel_dir === "src/pages");
+  const script = slices.find((slice) => slice.rel_dir === "src/scripts");
+  const styles = slices.find((slice) => slice.rel_dir === "src/styles");
+  assert.ok(page);
+  assert.ok(script);
+  assert.ok(styles);
+  assert.ok(page.files.includes("home.html"));
+  assert.ok(page.traits?.some((trait) => trait.category === "markup" && trait.evidence?.includes("app")));
+  assert.ok(page.traits?.some((trait) => trait.category === "vanilla_js" && trait.summary.includes("inline scripts")));
+  assert.ok(page.traits?.some((trait) => trait.category === "styles" && trait.evidence?.includes(".inline")));
+  assert.ok(page.questions.some((question) => question.id === "html_pages"));
+  assert.deepEqual(page.internal_deps, ["src/scripts", "src/styles"]);
+  assert.ok(script.exported_symbols.some((symbol) => symbol.name === "initializeHome"));
+  assert.ok(script.traits?.some((trait) => trait.category === "vanilla_js"));
+  assert.ok(styles.traits?.some((trait) => trait.category === "styles" && trait.evidence?.includes("max-width")));
+  assert.ok(styles.internal_deps?.includes("src/styles/tokens"));
+  const tokens = slices.find((slice) => slice.rel_dir === "src/styles/tokens");
+  assert.ok(tokens);
+  assert.ok(slices.indexOf(tokens) < slices.indexOf(styles));
+  assert.ok(slices.indexOf(script) < slices.indexOf(page));
+  assert.ok(slices.indexOf(styles) < slices.indexOf(page));
+
+  renderAntoraDocs(dir);
+  const mapPage = fs.readFileSync(path.join(dir, "docs", "modules", "ROOT", "pages", "html-tag-map.adoc"), "utf-8");
+  const nav = fs.readFileSync(path.join(dir, "docs", "modules", "ROOT", "nav.adoc"), "utf-8");
+  assert.ok(mapPage.includes("Vanilla HTML Tag & Template Map"));
+  assert.ok(mapPage.includes("<main>"));
+  assert.ok(mapPage.includes(".inline"));
+  assert.ok(mapPage.includes("[source,mermaid]"));
+  assert.ok(mapPage.includes("flowchart TD"));
+  assert.match(mapPage, /n\d+ --> n\d+/);
+  assert.ok(nav.includes("html-tag-map.adoc"));
+});
+
+test("Vanilla HTML map indexes page and template tag trees and searches reusable examples", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsjig-html-tag-map-"));
+  fs.mkdirSync(path.join(dir, "src", "styles"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "public", "css"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "components"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "src", "index.html"),
+    `<!doctype html>
+<html>
+  <head>
+    <title>Recipe browser</title>
+    <link rel="stylesheet" href="styles/site.css">
+    <link rel="stylesheet" href="/src/styles/site.css">
+    <link rel="stylesheet" href="/css/public.css">
+  </head>
+  <body>
+    <main id="app" class="page shell">
+      <app-menu data-mode="compact" current-page="home"></app-menu>
+      <button class="action primary" aria-label="Save changes">Save</button>
+      <template id="recipe-card">
+        <article class="card">
+          <h2>Recipe</h2>
+          <button class="recipe-button">Add recipe</button>
+        </article>
+      </template>
+    </main>
+    <script src="scripts/home.js"></script>
+  </body>
+</html>`,
+  );
+  fs.writeFileSync(path.join(dir, "src", "styles", "site.css"), ".card { display: block; }\n.recipe-button:hover { color: red; }\n");
+  fs.writeFileSync(path.join(dir, "src", "public", "css", "public.css"), ".public-css { color: blue; }\n");
+  fs.writeFileSync(path.join(dir, "src", "components", "app-menu.js"), "class AppMenu extends HTMLElement {}\ncustomElements.define('app-menu', AppMenu);\n");
+
+  const report = analyzeHTMLTagMap(dir);
+  const markdownMap = renderHTMLTagMapMarkdown(report);
+  assert.equal(report.indexed_pages, 1);
+  assert.equal(report.indexed_templates, 1);
+  const page = report.surfaces.find((surface) => surface.kind === "page");
+  const template = report.surfaces.find((surface) => surface.kind === "template");
+  assert.ok(page);
+  assert.ok(template);
+  assert.ok(markdownMap.includes("```mermaid\nflowchart TD"));
+  assert.match(markdownMap, /n\d+ --> n\d+/);
+  assert.equal(page.title, "Recipe browser");
+  assert.ok(page.tags.includes("app-menu"));
+  assert.ok(page.scripts.includes("scripts/home.js"));
+  assert.ok(page.stylesheets.includes("/src/styles/site.css"));
+  assert.ok(page.css_selectors.includes(".recipe-button:hover"));
+  assert.ok(page.css_selectors.includes(".public-css"));
+  assert.equal(page.custom_elements[0]?.file, "src/components/app-menu.js");
+  assert.equal(page.custom_elements[0]?.line, 2);
+  assert.ok(page.outline.some((node) => (
+    node.tag === "main" &&
+    node.children.some((child) => child.tag === "app-menu" && child.attributes.includes('current-page="home"'))
+  )));
+  assert.ok(page.outline.some((node) => (
+    node.tag === "main" &&
+    node.children.some((child) => child.tag === "template" && child.attributes.includes('id="recipe-card"'))
+  )));
+  assert.ok(!page.outline.some((node) => node.tag === "article"));
+  assert.equal(template.name, "template#recipe-card");
+  assert.ok(template.outline.some((node) => node.tag === "article"));
+
+  const results = searchHTMLUI(dir, "recipe-button");
+  assert.equal(results.matches[0]?.kind, "template");
+  assert.equal(results.matches[0]?.name, "template#recipe-card");
+  assert.ok(results.matches[0]?.matched_fields.includes("classes"));
+  assert.ok(searchHTMLUI(dir, "app-menu").matches.some((match) => match.file === "src/index.html"));
+  assert.equal(searchHTMLUI(dir, "app-menu").matches[0]?.custom_elements[0]?.class_name, "AppMenu");
+  assert.throws(() => searchHTMLUI(dir, "   "), /at least one searchable word/);
+  const mcpResponse = new TsjigMCPServer(dir).handleRequest({
+    jsonrpc: "2.0",
+    id: 5,
+    method: "tools/call",
+    params: { name: "ts_search_html_ui", arguments: { query: "recipe-button" } },
+  });
+  const mcpResult = mcpResponse?.result as { content: Array<{ text: string }>; isError: boolean };
+  assert.equal(mcpResult.isError, false);
+  assert.equal(JSON.parse(mcpResult.content[0].text).matches[0].kind, "template");
+});
+
+test("TypeScript walker excludes HTML and CSS from TS-only analyzers", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tsjig-ts-walker-"));
+  fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "src", "app.ts"), "export const app = true;\n");
+  fs.writeFileSync(path.join(dir, "src", "page.html"), "<main></main>\n");
+  fs.writeFileSync(path.join(dir, "src", "site.css"), "main { display: block; }\n");
+  const files = [...walkWorkspaceTSFiles(dir).values()].flat().map((file) => path.basename(file));
+  assert.deepEqual(files, ["app.ts"]);
 });
 
 test("React UI Map resolves file routes, React Router entries, barrels, and shared components", () => {
@@ -407,6 +564,31 @@ export function Bad(x: any) {
   const repeatedInit = initWorkspace(dir, { includeRoo: true });
   assert.ok(repeatedInit.preserved_files.includes(".roo/mcp.json"));
   assert.equal(fs.readFileSync(rooConfigPath, "utf-8"), rooConfigBefore);
+  const localDir = fs.mkdtempSync(path.join(os.tmpdir(), "tsjig-local-init-"));
+  initWorkspace(localDir, { cliScriptPath: "/checkout/tsjig/dist/src/cli/main.js", includeRoo: true });
+  const localContinue = fs.readFileSync(path.join(localDir, ".continue", "mcpServers", "tsjig.yaml"), "utf-8");
+  assert.ok(localContinue.includes("command: node"));
+  assert.ok(localContinue.includes('"/checkout/tsjig/dist/src/cli/main.js"'));
+  assert.ok(!localContinue.includes("npx"));
+  const localRoo = JSON.parse(fs.readFileSync(path.join(localDir, ".roo", "mcp.json"), "utf-8")) as {
+    mcpServers: { tsjig: { command: string; args: string[] } };
+  };
+  assert.equal(localRoo.mcpServers.tsjig.command, "node");
+  assert.ok(localRoo.mcpServers.tsjig.args.includes("/checkout/tsjig/dist/src/cli/main.js"));
+  const mcpLocalDir = fs.mkdtempSync(path.join(os.tmpdir(), "tsjig-mcp-local-init-"));
+  const mcpInit = new TsjigMCPServer(mcpLocalDir).handleRequest({
+    jsonrpc: "2.0",
+    id: 3,
+    method: "tools/call",
+    params: { name: "ts_init_workspace", arguments: { use_local_cli: true } },
+  });
+  const mcpInitText = (mcpInit?.result as { content: Array<{ text: string }> }).content[0].text;
+  assert.ok(mcpInitText.includes("created_files"));
+  const mcpContinue = fs.readFileSync(path.join(mcpLocalDir, ".continue", "mcpServers", "tsjig.yaml"), "utf-8");
+  assert.ok(mcpContinue.includes("command: node"));
+  assert.ok(mcpContinue.includes("dist/src/cli/main.js"));
+  fs.rmSync(localDir, { recursive: true, force: true });
+  fs.rmSync(mcpLocalDir, { recursive: true, force: true });
   const brief = generateHumanBrief(dir, "Remove XSS in Bad");
   assert.ok(brief.markdown.includes("Human Workbench Context"));
 

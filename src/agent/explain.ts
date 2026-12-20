@@ -210,10 +210,12 @@ export function defaultGuardrailRegistry(): GuardrailSpec[] {
 export function defaultToolCatalog(): ToolCatalogEntry[] {
   return [
     { name: "ts_explain_harness", category: "Introspection", purpose: "Explains active TypeScript/React guardrails, workspace tools, DAG, and playbooks (markdown, compact, json, mermaid, html)." },
-    { name: "ts_init_workspace", category: "Onboarding", purpose: "Non-destructively bootstraps tsjig in a TS/React repo: configures Continue by default, optionally configures Roo Code, and generates .tsjig/repo-map.md." },
+    { name: "ts_init_workspace", category: "Onboarding", purpose: "Non-destructively bootstraps tsjig in a TS/React repo: configures Continue by default, optionally configures Roo Code or uses this local CLI checkout, and generates .tsjig/repo-map.md." },
     { name: "ts_plan_impact", category: "Core Pipeline", purpose: "Read-only Phase 1: locates candidate React components/hooks/types, referencing files, and topological module DAG at 0 tokens." },
     { name: "ts_react_map", category: "Discovery", purpose: "Builds a compact, deterministic map from detected React pages to rendered components and shows components shared across pages at 0 tokens." },
     { name: "ts_search_react_ui", category: "Discovery", purpose: "Searches UI concepts in component labels, comments, selectors, component names, and routes, returning exact source references and parent/child components without inferring an insertion intent." },
+    { name: "ts_html_tag_map", category: "Discovery", purpose: "Renders vanilla HTML pages and templates as Mermaid tag-tree diagrams with IDs, classes, accessible labels, source lines, linked scripts/styles, CSS selectors, and custom-element definitions at 0 tokens." },
+    { name: "ts_search_html_ui", category: "Discovery", purpose: "Finds vanilla HTML page/template examples by tag, ID, class, label, CSS selector, or asset and returns matching tag trees plus any custom-element definition source." },
     { name: "ts_suggest_react_simplifications", category: "Discovery", purpose: "Finds repeated JSX in a target React component with the TypeScript AST and asks a local SLM for reusable-component suggestions; never writes source files." },
     { name: "ts_plan_react_ui_insertion", category: "Discovery", purpose: "Plans a JSX-AST insertion and checks target size; large targets receive a local-SLM refactor preflight with bounded candidate snippets before any write." },
     { name: "ts_apply_react_ui_insertion", category: "Editing", purpose: "Applies and validates a JSX snippet at the planned insertion point; large targets require explicit confirm_large_target after the user chooses to proceed." },
@@ -228,7 +230,7 @@ export function defaultToolCatalog(): ToolCatalogEntry[] {
     { name: "ts_mine_conventions", category: "Style & Legacy", purpose: "Mines competing TS/React patterns from AST ('Git proposes, the human decides') and proposes .tsjig rules." },
     { name: "ts_doc_next_slice", category: "Living Docs", purpose: "Deterministically inspects TS/React AST (0 tokens) and returns the next missing/stale module slice with traits and targeted questions." },
     { name: "ts_doc_commit_slice", category: "Living Docs", purpose: "Validates a living-doc answer against the live TS AST (dead-symbol check), updates .tsjig/doc_state.json, and renders Antora docs." },
-    { name: "ts_doc_auto", category: "Living Docs", purpose: "Batch-documents all missing/stale TS/React modules via local SLM_ENDPOINT (JSON-constrained + dead-symbol self-heal) and renders Antora docs." },
+    { name: "ts_doc_auto", category: "Living Docs", purpose: "Documents one missing/stale JavaScript/TypeScript/HTML/CSS module per MCP call, reports remaining slices, and renders Antora when all are fresh." },
     { name: "ts_audit_contracts", category: "Contracts & Security", purpose: "Audits OpenAPI route drift, AsyncAPI/MQTT topic drift, hardcoded secrets, React XSS sinks, and JS bundle budgets at 0 tokens." },
     { name: "ts_generate_contracts", category: "Contracts & Security", purpose: "Runs OpenAPI/Zod codegen (npm run generate-api) at 0 tokens and optionally installs noDirectFetchOutsideApi rules." },
     { name: "ts_prepare_pr", category: "Delivery", purpose: "Verifies tsc, unit tests, secret scan, and living-docs freshness to draft an evidence-backed PR with mandatory human sign-off." },
@@ -261,6 +263,14 @@ export function defaultWorkflowPlaybooks(): WorkflowPlaybook[] {
       why: "Ranks likely UI components from labels, comments, selectors, and JSX and returns exact component declaration lines plus direct parent/child references. This is discovery only; use the separate insertion planner when an insertion location is needed.",
       cli_example: "tsjig --react-search 'menú hamburguesa' --workspace /path/to/frontend && tsjig --react-map --workspace /path/to/frontend",
       mcp_example: "ts_search_react_ui(query='menú hamburguesa') -> use the analysis line and direct links to open the relevant component/page source",
+    },
+    {
+      id: "discover_vanilla_html_patterns",
+      scenario: "3b. Find reusable patterns in vanilla HTML and templates",
+      tool_chain: ["ts_html_tag_map", "ts_search_html_ui"],
+      why: "Maps each HTML page and template as a searchable tag tree, so vanilla examples can be found by tag, class, ID, accessible label, stylesheet selector, or linked asset.",
+      cli_example: "tsjig --html-tag-map --workspace /path/to/frontend && tsjig --html-search 'dialog button' --workspace /path/to/frontend",
+      mcp_example: "ts_html_tag_map() -> ts_search_html_ui(query='dialog button') -> open the returned source file and line",
     },
     {
       id: "plan_react_ui_insertion",

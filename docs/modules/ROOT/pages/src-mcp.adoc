@@ -10,7 +10,7 @@ JSON-RPC 2.0 MCP stdio server exposing tsjig tools, phase-based context routing,
 
 == Architecture & Layer Boundaries
 
-`TsjigMCPServer` delegates tool execution to `src/agent` and filters `tools/list` dynamically by workflow phase (`design`, `build`, `delivery`, `all`), emitting `notifications/tools/list_changed`.
+`TsjigMCPServer` delegates tool execution to `src/agent` and filters `tools/list` dynamically by workflow phase (`design`, `build`, `delivery`, `all`), emitting `notifications/tools/list_changed`. MCP `ts_doc_auto` processes one missing/stale slice per request, reports the remaining count, and renders Antora only after all slices are fresh to stay within IDE request timeouts.
 
 == Testing & Verification Notes
 

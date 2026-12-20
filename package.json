@@ -33,6 +33,8 @@
     "docs:serve": "./scripts/antora_preview.sh --port 8091"
   },
   "dependencies": {
+    "parse5": "^8.1.1",
+    "postcss": "^8.5.35",
     "typescript": "^5.8.0"
   },
   "devDependencies": {
