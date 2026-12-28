@@ -98,3 +98,21 @@ node dist/src/cli/main.js --html-search "dialog button" --workspace /path/to/fro
 node dist/src/cli/main.js --react-map-antora --workspace /path/to/frontend --doc-out ../docs --doc-module tech-frontend
 node dist/src/cli/main.js --doc-render --doc-module=tech --workspace /path/to/frontend
 ```
+
+## Continue Timeouts & Tool Policies (Auto-Approve)
+
+The generated `.continue/mcpServers/tsjig.yaml` config sets `connectionTimeout: 300000` (300 s) so slow local LLMs or long TypeScript/test runs do not time out prematurely.
+
+To auto-approve MCP tools without clicking *Continue* on every call, configure `~/.continue/permissions.yaml`:
+
+```yaml
+allow:
+  - mcp__gojig__*
+  - mcp__rustjig__*
+  - mcp__tsjig__*
+ask:
+  - Bash
+exclude: []
+```
+
+Changes to `~/.continue/permissions.yaml` take effect on the next Continue session. You can also toggle policies from the Continue **tools icon** in the chat bar.

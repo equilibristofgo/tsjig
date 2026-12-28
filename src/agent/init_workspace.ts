@@ -65,7 +65,7 @@ export function initWorkspace(
   const serverCommand = cliScriptPath ? "node" : "npx";
   const serverArgs = cliScriptPath
     ? [cliScriptPath, "--serve-mcp", "--workspace", absRoot]
-    : ["--yes", `tsjig@${getPackageVersion()}`, "--serve-mcp", "--workspace", absRoot];
+    : ["--yes", `tsjig@${getPackageVersion()}`, "--serve-mcp", "--workspace", absRoot, "--mcp-phase", "build"];
   const continueConfig = path.join(absRoot, ".continue", "mcpServers", "tsjig.yaml");
   if (fs.existsSync(continueConfig)) {
     preserved.push(".continue/mcpServers/tsjig.yaml");
@@ -78,6 +78,7 @@ export function initWorkspace(
       "mcpServers:",
       "  - name: tsjig",
       `    command: ${serverCommand}`,
+      "    connectionTimeout: 300000",
       "    args:",
       ...serverArgs.map((arg) => `      - ${JSON.stringify(arg)}`),
       "",
