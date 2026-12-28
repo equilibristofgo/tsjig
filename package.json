@@ -1,6 +1,6 @@
 {
   "name": "tsjig",
-  "version": "1.0.0",
+  "version": "0.2.0",
   "description": "Deterministic Agent Harness & MCP Server for TypeScript / React / Vite (sibling of gojig)",
   "type": "module",
   "license": "Apache-2.0",
