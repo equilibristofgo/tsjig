@@ -543,6 +543,7 @@ export function Bad(x: any) {
   assert.equal(afterSnap.suppressed, snap.count);
 
   // Init + Human Workbench Brief + PR Gate blocking on secret
+  const pkgVersion = (JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf-8")) as { version: string }).version;
   const initRep = initWorkspace(dir);
   assert.ok(initRep.created_files.includes(".continue/mcpServers/tsjig.yaml"));
   assert.ok(!initRep.created_files.includes(".roo/mcp.json"));
@@ -550,7 +551,7 @@ export function Bad(x: any) {
   assert.ok(continueConfig.includes(`- ${JSON.stringify(path.resolve(dir))}`));
   assert.ok(continueConfig.includes("--serve-mcp"));
   assert.ok(continueConfig.includes('command: npx'));
-  assert.ok(continueConfig.includes('"tsjig@1.0.0"'));
+  assert.ok(continueConfig.includes(`"tsjig@${pkgVersion}"`));
   const rooRep = initWorkspace(dir, { includeRoo: true });
   assert.ok(rooRep.created_files.includes(".roo/mcp.json"));
   assert.ok(rooRep.preserved_files.includes(".continue/mcpServers/tsjig.yaml"));
@@ -559,7 +560,7 @@ export function Bad(x: any) {
     mcpServers: { tsjig: { command: string; args: string[] } };
   };
   assert.equal(rooConfig.mcpServers.tsjig.command, "npx");
-  assert.ok(rooConfig.mcpServers.tsjig.args.includes("tsjig@1.0.0"));
+  assert.ok(rooConfig.mcpServers.tsjig.args.includes(`tsjig@${pkgVersion}`));
   const rooConfigBefore = fs.readFileSync(rooConfigPath, "utf-8");
   const repeatedInit = initWorkspace(dir, { includeRoo: true });
   assert.ok(repeatedInit.preserved_files.includes(".roo/mcp.json"));
