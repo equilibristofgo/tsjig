@@ -156,7 +156,16 @@ test("ts_doc_auto aborts and records an SLM request that exceeds its configured 
         reject(new Error("Expected request timeout signal"));
         return;
       }
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      if (signal.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      // Keep the event loop alive because AbortSignal.timeout() uses an unref'd timer in Node 22.
+      const keepAlive = setTimeout(() => {}, 5000);
+      signal.addEventListener("abort", () => {
+        clearTimeout(keepAlive);
+        reject(signal.reason);
+      }, { once: true });
     });
 
   try {
