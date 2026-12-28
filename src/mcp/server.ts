@@ -321,9 +321,21 @@ export function getMCPToolDefinitions(): MCPToolDef[] {
   ];
 }
 
-export type MCPPhase = "all" | "design" | "build" | "delivery";
+export type MCPPhase = "all" | "learning" | "design" | "build" | "delivery";
 
 const PHASE_TOOLS: Record<Exclude<MCPPhase, "all">, Set<string>> = {
+  learning: new Set([
+    "ts_set_phase",
+    "ts_explain_harness",
+    "ts_plan_impact",
+    "ts_react_map",
+    "ts_search_react_ui",
+    "ts_html_tag_map",
+    "ts_search_html_ui",
+    "ts_ast_skeleton",
+    "ts_search_relative_code",
+    "ts_mine_conventions",
+  ]),
   design: new Set([
     "ts_set_phase",
     "ts_explain_harness",
@@ -365,6 +377,7 @@ const PHASE_TOOLS: Record<Exclude<MCPPhase, "all">, Set<string>> = {
 
 export function normalizeMCPPhase(raw?: string): MCPPhase {
   const v = (raw || "").trim().toLowerCase();
+  if (v === "learning" || v === "learn") return "learning";
   if (v === "design" || v === "build" || v === "delivery" || v === "all") return v;
   return "design";
 }
@@ -422,22 +435,27 @@ export class TsjigMCPServer {
           result: {
             prompts: [
               {
-                name: "tsjig-design",
+                name: "tsjig_learn",
+                description: "Phase 0 (Learning): Explore codebase structure, React/HTML UI maps, AST skeletons, and conventions.",
+                arguments: [{ name: "topic", description: "Concept, component, or module to explore", required: false }],
+              },
+              {
+                name: "tsjig_design",
                 description: "Phase 1 (Design): Plan impact, inspect React UI map, and locate JSX insertion points.",
                 arguments: [{ name: "goal", description: "Feature or UI change goal", required: true }],
               },
               {
-                name: "tsjig-build",
+                name: "tsjig_build",
                 description: "Phase 2 (Build): Switch to build phase, apply changes, and run ts_verify.",
                 arguments: [{ name: "target", description: "Target component or file", required: false }],
               },
               {
-                name: "tsjig-delivery",
+                name: "tsjig_delivery",
                 description: "Phase 3 (Delivery): Audit contracts, update Antora docs, and prepare a verified PR.",
                 arguments: [{ name: "title", description: "PR title", required: false }],
               },
               {
-                name: "tsjig-insert-ui",
+                name: "tsjig_insert_ui",
                 description: "Insert a React UI component into a target page/component using AST-validated insertion.",
                 arguments: [
                   { name: "target_component", description: "Target React component or file", required: true },
@@ -451,10 +469,11 @@ export class TsjigMCPServer {
         const pname = String(req.params?.name || "");
         const pargs = (req.params?.arguments as Record<string, unknown>) || {};
         const promptTexts: Record<string, string> = {
-          "tsjig-design": `Use ts_plan_impact(goal="${String(pargs.goal || "")}") and ts_search_react_ui to locate the target component before editing.`,
-          "tsjig-build": `Switch to build phase with ts_set_phase(phase="build"), apply edits${pargs.target ? ` on ${String(pargs.target)}` : ""}, and run ts_verify().`,
-          "tsjig-delivery": `Switch to delivery phase with ts_set_phase(phase="delivery"), run ts_audit_contracts(), and prepare the PR${pargs.title ? ` titled "${String(pargs.title)}"` : ""} with ts_prepare_pr().`,
-          "tsjig-insert-ui": `1. Call ts_plan_react_ui_insertion(target_component="${String(pargs.target_component || "")}", query="${String(pargs.query || "")}").\n2. If preflight.requires_user_decision is true, show the measured size and refactor options, then wait for the user's choice. If they choose a refactor, change only that selected area and re-plan; if they choose to proceed, pass confirm_large_target=true to apply.\n3. Switch to build phase if needed, call ts_apply_react_ui_insertion with the JSX snippet, add recommended imports, and run ts_verify().`,
+          tsjig_learn: `Switch to learning phase with ts_set_phase(phase="learning") (call MCP tools directly; do NOT run tsjig via bash). Use ts_search_relative_code, ts_search_react_ui, ts_search_html_ui, ts_ast_skeleton, and ts_mine_conventions${pargs.topic ? ` to explore "${String(pargs.topic)}"` : " to explore the repository structure"} before proposing edits.`,
+          tsjig_design: `Use ts_plan_impact(goal="${String(pargs.goal || "")}") and ts_search_react_ui to locate the target component before editing.`,
+          tsjig_build: `Switch to build phase with ts_set_phase(phase="build"), apply edits${pargs.target ? ` on ${String(pargs.target)}` : ""}, and run ts_verify().`,
+          tsjig_delivery: `Switch to delivery phase with ts_set_phase(phase="delivery"), run ts_audit_contracts(), and prepare the PR${pargs.title ? ` titled "${String(pargs.title)}"` : ""} with ts_prepare_pr().`,
+          tsjig_insert_ui: `1. Call ts_plan_react_ui_insertion(target_component="${String(pargs.target_component || "")}", query="${String(pargs.query || "")}").\n2. If preflight.requires_user_decision is true, show the measured size and refactor options, then wait for the user's choice. If they choose a refactor, change only that selected area and re-plan; if they choose to proceed, pass confirm_large_target=true to apply.\n3. Switch to build phase if needed, call ts_apply_react_ui_insertion with the JSX snippet, add recommended imports, and run ts_verify().`,
         };
         const text = promptTexts[pname];
         if (!text) {
